@@ -1,0 +1,26 @@
+# Gradle / Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+.idea/
+*.jks
+*.keystore
+keystore.properties
+
+# Xcode / iOS
+ios/build/
+ios/*.xcodeproj/
+ios/Payload/
+*.ipa
+*.p12
+*.mobileprovision
+
+# Play Store / Secrets
+*service-account*.json
+.env
+
+# OS
+.DS_Store
+Thumbs.db

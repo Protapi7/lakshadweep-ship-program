@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="lagoon_primary">#005F73</color>
+    <color name="lagoon_primary_dark">#003F4D</color>
+    <color name="lagoon_secondary">#0A9396</color>
+    <color name="lagoon_mint">#94D2BD</color>
+    <color name="lagoon_surface">#F3F8F9</color>
+    <color name="lagoon_card">#FFFFFF</color>
+    <color name="lagoon_border">#D5E5E8</color>
+    <color name="coral_amber">#EE9B00</color>
+    <color name="coral_amber_bg">#FFF4DF</color>
+    <color name="coral_red">#AE2012</color>
+    <color name="coral_red_bg">#FDECEA</color>
+    <color name="sea_green">#1B7F5C</color>
+    <color name="sea_green_bg">#E4F6EE</color>
+    <color name="text_primary">#0F2933</color>
+    <color name="text_secondary">#4C6A73</color>
+    <color name="white">#FFFFFF</color>
+</resources>

@@ -115,7 +115,7 @@ object PdfProgramParser {
             }
             val origin = islands.firstOrNull { it in listOf("Kochi", "Beypore", "Mangalore") } ?: "Kochi"
 
-            val releaseDate = detectTaggedDate(block, listOf("release", "booking", "ticket", "open", "sale", "counter"))
+            val releaseDate = detectTaggedDate(block, listOf("release", "booking", "ticket", "open", "sale", "counter")).orEmpty()
             val depDate = detectTaggedDate(block, listOf("dep", "departure", "sail", "etd", "from"))
                 ?: extractAllDates(blockText).firstOrNull().orEmpty()
             val arrDate = detectTaggedDate(block, listOf("arr", "arrival", "return", "eta"))

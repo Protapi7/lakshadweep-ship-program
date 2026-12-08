@@ -2,6 +2,19 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
+        android:id="@+id/action_sync_online"
+        android:icon="@drawable/ic_refresh"
+        android:title="Sync Online"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_book_tickets"
+        android:title="Book Tickets Online"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_open_web"
+        android:title="Open Live Web App"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_sort"
         android:title="Sort"
         app:showAsAction="never" />

@@ -1,0 +1,355 @@
+import Foundation
+
+struct OnlineScheduleResult {
+    let updatedIso: String
+    let bookingUrl: String
+    let programs: [ShipProgram]
+}
+
+enum OnlineScheduleService {
+    static let webAppURL = URL(string: "https://protapi7.github.io/lakshadweep-ship-program/")!
+    static let scheduleBaseURL = "https://protapi7.github.io/lakshadweep-ship-program/data/schedule.json"
+    static let onlineSourceTag = "Online"
+
+    private struct StopEntry: Decodable {
+        let p: String
+        let a: String?
+        let d: String?
+        let n: String?
+    }
+
+    private struct ShipPayload: Decodable {
+        let kind: String?
+        let days: [String: [StopEntry]]
+
+        private enum CodingKeys: String, CodingKey {
+            case kind, days
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decodeIfPresent(String.self, forKey: .kind)
+            var parsedDays: [String: [StopEntry]] = [:]
+            if let rawDays = try c.decodeIfPresent([String: AnyCodableStops].self, forKey: .days) {
+                for (k, v) in rawDays {
+                    parsedDays[k] = v.stops
+                }
+            }
+            days = parsedDays
+        }
+    }
+
+    private struct AnyCodableStops: Decodable {
+        let stops: [StopEntry]
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let arr = try? container.decode([StopEntry].self) {
+                stops = arr
+            } else {
+                stops = []
+            }
+        }
+    }
+
+    private struct SchedulePayload: Decodable {
+        let ships: [String: ShipPayload]?
+        let updated: String?
+        let bookingUrl: String?
+    }
+
+    private struct DatedStop {
+        let date: String
+        let stop: StopEntry
+    }
+
+    private struct MutableVoyage {
+        var originPort: String
+        var departureDateTime: String
+        var legs: [DatedStop] = []
+        var arrivalDateTime: String = ""
+        var closed: Bool = false
+        var hasNcc: Bool = false
+    }
+
+    static func fetchLatestSchedule() async throws -> OnlineScheduleResult {
+        let ts = Int64(Date().timeIntervalSince1970 * 1000)
+        guard let url = URL(string: "\(scheduleBaseURL)?t=\(ts)") else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(
+            url: url,
+            cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
+            timeoutInterval: 20
+        )
+        request.setValue("no-cache, no-store, must-revalidate", forHTTPHeaderField: "Cache-Control")
+        request.setValue("no-cache", forHTTPHeaderField: "Pragma")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw NSError(
+                domain: "OnlineScheduleService",
+                code: http.statusCode,
+                userInfo: [NSLocalizedDescriptionKey: "Server returned HTTP \(http.statusCode)"]
+            )
+        }
+        return try parseScheduleData(data)
+    }
+
+    static func parseScheduleData(_ data: Data) throws -> OnlineScheduleResult {
+        let payload = try JSONDecoder().decode(SchedulePayload.self, from: data)
+        let updatedIso = payload.updated ?? ""
+        let bookingUrl = (payload.bookingUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let ships = payload.ships ?? [:]
+
+        let now = Date()
+        let todayStr = DateHelper.formatDateOnly(now)
+        var programs: [ShipProgram] = []
+
+        for shipName in ships.keys.sorted() {
+            guard let shipData = ships[shipName] else { continue }
+            let kind = (shipData.kind ?? "").isEmpty
+                ? (shipName.uppercased().hasPrefix("HSC") ? "hsc" : "ship")
+                : (shipData.kind ?? "ship")
+
+            if kind.caseInsensitiveCompare("hsc") == .orderedSame {
+                programs.append(contentsOf: parseHscVessel(
+                    shipName: shipName,
+                    days: shipData.days,
+                    bookingUrl: bookingUrl,
+                    todayStr: todayStr
+                ))
+            } else {
+                programs.append(contentsOf: parseShipVessel(
+                    shipName: shipName,
+                    days: shipData.days,
+                    bookingUrl: bookingUrl,
+                    now: now,
+                    todayStr: todayStr
+                ))
+            }
+        }
+
+        return OnlineScheduleResult(
+            updatedIso: updatedIso,
+            bookingUrl: bookingUrl,
+            programs: programs
+        )
+    }
+
+    private static func parseShipVessel(
+        shipName: String,
+        days: [String: [StopEntry]],
+        bookingUrl: String,
+        now: Date,
+        todayStr: String
+    ) -> [ShipProgram] {
+        var voyages: [MutableVoyage] = []
+        var current: MutableVoyage?
+
+        for date in days.keys.sorted() {
+            let stops = days[date] ?? []
+            for stop in stops {
+                if stop.p.caseInsensitiveCompare("LAY UP") == .orderedSame {
+                    continue
+                }
+                if stop.p.caseInsensitiveCompare("Kochi") == .orderedSame {
+                    if let arr = stop.a, !arr.isEmpty, var active = current {
+                        active.arrivalDateTime = "\(date) \(arr)".trimmingCharacters(in: .whitespaces)
+                        active.closed = true
+                        if stop.n == "NCC" { active.hasNcc = true }
+                        voyages.append(active)
+                        current = nil
+                    }
+                    if let dep = stop.d, !dep.isEmpty {
+                        if let unclosed = current {
+                            voyages.append(unclosed)
+                        }
+                        current = MutableVoyage(
+                            originPort: "Kochi",
+                            departureDateTime: "\(date) \(dep)".trimmingCharacters(in: .whitespaces),
+                            hasNcc: stop.n == "NCC"
+                        )
+                    }
+                } else {
+                    if var active = current {
+                        active.legs.append(DatedStop(date: date, stop: stop))
+                        if stop.n == "NCC" { active.hasNcc = true }
+                        current = active
+                    } else if (stop.d?.isEmpty == false) || (stop.a?.isEmpty == false) {
+                        let depTime = stop.d ?? stop.a ?? ""
+                        current = MutableVoyage(
+                            originPort: stop.p,
+                            departureDateTime: "\(date) \(depTime)".trimmingCharacters(in: .whitespaces),
+                            hasNcc: stop.n == "NCC"
+                        )
+                    }
+                }
+            }
+        }
+        if let trailing = current {
+            voyages.append(trailing)
+        }
+
+        return voyages.map { v in
+            var routeParts = [v.originPort]
+            for leg in v.legs {
+                if routeParts.last?.caseInsensitiveCompare(leg.stop.p) != .orderedSame {
+                    routeParts.append(leg.stop.p)
+                }
+            }
+            if v.closed, routeParts.last?.caseInsensitiveCompare("Kochi") != .orderedSame {
+                routeParts.append("Kochi")
+            }
+
+            let legDetails = v.legs.map { leg -> String in
+                let shortDate = formatShortDate(leg.date)
+                let timeStr = formatTimeSpan(arr: leg.stop.a, dep: leg.stop.d)
+                let nccTag = leg.stop.n == "NCC" ? " (NCC)" : ""
+                if !timeStr.isEmpty {
+                    return "\(leg.stop.p) \(shortDate) (\(timeStr))\(nccTag)"
+                }
+                return "\(leg.stop.p) \(shortDate)\(nccTag)"
+            }.joined(separator: " • ")
+
+            var noteParts: [String] = []
+            if !legDetails.isEmpty { noteParts.append(legDetails) }
+            if v.hasNcc && !legDetails.contains("(NCC)") { noteParts.append("NCC") }
+            if !bookingUrl.isEmpty { noteParts.append("Book: \(bookingUrl)") }
+
+            let status = computeShipStatus(
+                departure: v.departureDateTime,
+                arrival: v.arrivalDateTime,
+                now: now,
+                todayStr: todayStr
+            )
+
+            return ShipProgram(
+                shipName: shipName,
+                voyageNumber: "",
+                originPort: v.originPort,
+                route: routeParts.joined(separator: " → "),
+                departureDate: v.departureDateTime,
+                arrivalDate: v.arrivalDateTime,
+                releaseDate: "",
+                status: status,
+                classes: "1st Class, 2nd Class, Bunk",
+                notes: noteParts.joined(separator: " • "),
+                sourcePdfName: onlineSourceTag
+            )
+        }
+    }
+
+    private static func parseHscVessel(
+        shipName: String,
+        days: [String: [StopEntry]],
+        bookingUrl: String,
+        todayStr: String
+    ) -> [ShipProgram] {
+        var result: [ShipProgram] = []
+
+        for date in days.keys.sorted() {
+            let stops = (days[date] ?? []).filter {
+                $0.p.caseInsensitiveCompare("LAY UP") != .orderedSame
+            }
+            if stops.isEmpty { continue }
+            if stops.count == 1, (stops[0].a ?? "").isEmpty, (stops[0].d ?? "").isEmpty {
+                continue
+            }
+
+            let first = stops[0]
+            let last = stops[stops.count - 1]
+            let depTime = first.d ?? first.a ?? ""
+            let arrTime = stops.count > 1 ? (last.a ?? last.d ?? "") : ""
+            let depDateTime = "\(date) \(depTime)".trimmingCharacters(in: .whitespaces)
+            let arrDateTime = arrTime.isEmpty ? date : "\(date) \(arrTime)".trimmingCharacters(in: .whitespaces)
+
+            let legDetails = stops.map { s -> String in
+                let t = formatTimeSpan(arr: s.a, dep: s.d)
+                return t.isEmpty ? s.p : "\(s.p) (\(t))"
+            }.joined(separator: " • ")
+
+            var noteParts = [legDetails]
+            if !bookingUrl.isEmpty { noteParts.append("Book: \(bookingUrl)") }
+
+            let status: String
+            if date < todayStr {
+                status = ProgramStatus.completed.rawValue
+            } else if date == todayStr {
+                status = ProgramStatus.sailing.rawValue
+            } else {
+                status = ProgramStatus.scheduled.rawValue
+            }
+
+            result.append(ShipProgram(
+                shipName: shipName,
+                voyageNumber: "",
+                originPort: first.p,
+                route: stops.map { $0.p }.joined(separator: " → "),
+                departureDate: depDateTime,
+                arrivalDate: arrDateTime,
+                releaseDate: "",
+                status: status,
+                classes: "HSC Passenger",
+                notes: noteParts.joined(separator: " • "),
+                sourcePdfName: onlineSourceTag
+            ))
+        }
+
+        return result
+    }
+
+    private static func computeShipStatus(
+        departure: String,
+        arrival: String,
+        now: Date,
+        todayStr: String
+    ) -> String {
+        let arrDate = arrival.isEmpty ? nil : DateHelper.parseDateTime(arrival)
+        let depDate = departure.isEmpty ? nil : DateHelper.parseDateTime(departure)
+        if let arr = arrDate, arr < now {
+            return ProgramStatus.completed.rawValue
+        }
+        if let dep = depDate, dep <= now {
+            if arrDate == nil {
+                let depDay = String(departure.prefix(10))
+                if !depDay.isEmpty && depDay < todayStr {
+                    return ProgramStatus.completed.rawValue
+                }
+            }
+            return ProgramStatus.sailing.rawValue
+        }
+        return ProgramStatus.scheduled.rawValue
+    }
+
+    private static func formatShortDate(_ isoDate: String) -> String {
+        let inFmt = DateFormatter()
+        inFmt.locale = Locale(identifier: "en_US_POSIX")
+        inFmt.dateFormat = "yyyy-MM-dd"
+        guard let d = inFmt.date(from: isoDate) else { return isoDate }
+        let outFmt = DateFormatter()
+        outFmt.locale = Locale(identifier: "en_US_POSIX")
+        outFmt.dateFormat = "d MMM"
+        return outFmt.string(from: d)
+    }
+
+    private static func formatTimeSpan(arr: String?, dep: String?) -> String {
+        let a = arr ?? ""
+        let d = dep ?? ""
+        if !a.isEmpty && !d.isEmpty { return "\(a)–\(d)" }
+        if !a.isEmpty { return "Arr \(a)" }
+        if !d.isEmpty { return "Dep \(d)" }
+        return ""
+    }
+
+    static func formatUpdatedTimestamp(_ isoString: String) -> String {
+        guard !isoString.isEmpty else { return "" }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let parsed = iso.date(from: isoString) ?? ISO8601DateFormatter().date(from: isoString)
+        guard let date = parsed else { return isoString }
+        let out = DateFormatter()
+        out.dateFormat = "d MMM, HH:mm"
+        return out.string(from: date)
+    }
+}

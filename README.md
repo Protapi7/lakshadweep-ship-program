@@ -10,7 +10,7 @@
 2. **Settings → Developer settings → Fine-grained tokens**: repo-only, *Contents: Read and write*. Keep it private — it *is* the admin password.
 3. Open `https://<user>.github.io/lakshadweep-ship-program/admin.html`, paste repo + token, **Save & check access**.
 
-`docs/data/schedule.json` is the live data. The old native Android/iOS projects below are unchanged (they are offline/local-only).
+`docs/data/schedule.json` is the live data. The native Android and iOS apps (`android/` and `ios/`) also automatically connect online to `https://protapi7.github.io/lakshadweep-ship-program/data/schedule.json` on launch, resume, and pull-to-refresh to display the latest published ship and HSC schedules (while preserving any locally imported PDFs or manual entries).
 
 ---
 # Lakshadweep Ship Program (iOS & Android)

@@ -18,6 +18,7 @@ import com.lakshadweep.shipprogram.model.ParsedProgramDraft
 import com.lakshadweep.shipprogram.model.ProgramStatus
 import com.lakshadweep.shipprogram.model.SavedPdfDoc
 import com.lakshadweep.shipprogram.model.ShipProgram
+import com.lakshadweep.shipprogram.network.OnlineScheduleClient
 import com.lakshadweep.shipprogram.pdf.PdfExtractionResult
 import com.lakshadweep.shipprogram.pdf.PdfProgramParser
 import com.lakshadweep.shipprogram.storage.ProgramRepository
@@ -45,6 +46,8 @@ class MainActivity : AppCompatActivity() {
     private var currentPdfResult: PdfExtractionResult? = null
     private var currentFilter: String = "All"
     private var sortMode: Int = 0 // 0 = Departure, 1 = Release, 2 = Ship Name
+    @Volatile
+    private var isSyncingOnline: Boolean = false
 
     private val pickPdfLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -103,10 +106,20 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         refreshProgramsList()
         refreshSavedPdfs()
+        updateSyncSubtitle()
+        syncOnlineSchedule(force = true)
 
         if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
             b.bottomNavigation.selectedItemId = R.id.nav_upload_pdf
             processIncomingPdfUri(intent.data!!)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val elapsed = System.currentTimeMillis() - repo.getLastOnlineSyncMs()
+        if (elapsed > 30_000L || allPrograms.none { it.sourcePdfName.equals(OnlineScheduleClient.ONLINE_SOURCE_TAG, ignoreCase = true) }) {
+            syncOnlineSchedule(force = false)
         }
     }
 
@@ -301,8 +314,26 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Imported ${chosen.size} ship programs", Toast.LENGTH_SHORT).show()
         }
 
+        b.swipeRefreshPrograms.setColorSchemeResources(R.color.lagoon_primary, R.color.lagoon_secondary)
+        b.swipeRefreshPrograms.setOnRefreshListener {
+            syncOnlineSchedule(force = true)
+        }
+
         b.topAppBar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                R.id.action_sync_online -> {
+                    syncOnlineSchedule(force = true)
+                    true
+                }
+                R.id.action_book_tickets -> {
+                    val url = repo.getOnlineBookingUrl().ifBlank { "https://lakshadweep.irctc.co.in" }
+                    openBrowserUrl(url)
+                    true
+                }
+                R.id.action_open_web -> {
+                    openBrowserUrl(OnlineScheduleClient.WEB_APP_URL)
+                    true
+                }
                 R.id.action_sort -> {
                     val options = arrayOf("Departure Date", "Ticket Release Date", "Ship Name")
                     MaterialAlertDialogBuilder(this)
@@ -437,7 +468,16 @@ class MainActivity : AppCompatActivity() {
             matchesFilter && matchesQuery
         }.let { list ->
             when (sortMode) {
-                0 -> list.sortedBy { it.departureDate.ifBlank { "9999" } }
+                0 -> list.sortedWith(
+                    compareBy<ShipProgram> { it.status.equals(ProgramStatus.COMPLETED.label, ignoreCase = true) }
+                        .thenBy {
+                            val d = it.departureDate.ifBlank { "9999" }
+                            if (it.status.equals(ProgramStatus.COMPLETED.label, ignoreCase = true)) "" else d
+                        }
+                        .thenByDescending {
+                            if (it.status.equals(ProgramStatus.COMPLETED.label, ignoreCase = true)) it.departureDate else ""
+                        }
+                )
                 1 -> list.sortedBy { it.releaseDate.ifBlank { "9999" } }
                 else -> list.sortedBy { it.shipName }
             }
@@ -460,6 +500,65 @@ class MainActivity : AppCompatActivity() {
         savedPdfAdapter.submitList(savedPdfs)
         b.tvEmptySavedPdfs.visibility = if (savedPdfs.isEmpty()) View.VISIBLE else View.GONE
         b.rvSavedPdfs.visibility = if (savedPdfs.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun syncOnlineSchedule(force: Boolean) {
+        if (isSyncingOnline) return
+        isSyncingOnline = true
+        b.swipeRefreshPrograms.isRefreshing = force || allPrograms.isEmpty()
+        b.topAppBar.subtitle = "Syncing latest online schedule..."
+
+        Thread {
+            try {
+                val res = OnlineScheduleClient.fetchLatestSchedule()
+                runOnUiThread {
+                    isSyncingOnline = false
+                    b.swipeRefreshPrograms.isRefreshing = false
+                    repo.replaceOnlinePrograms(allPrograms, res.programs, res.updatedIso, res.bookingUrl)
+                    refreshProgramsList()
+                    updateSyncSubtitle()
+                    if (force) {
+                        Toast.makeText(
+                            this,
+                            "Synced ${res.programs.size} online schedule entries",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    isSyncingOnline = false
+                    b.swipeRefreshPrograms.isRefreshing = false
+                    updateSyncSubtitle(offlineError = e.message)
+                    if (force) {
+                        Toast.makeText(
+                            this,
+                            "Online sync failed: ${e.message ?: "Check internet connection"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun updateSyncSubtitle(offlineError: String? = null) {
+        val updatedIso = repo.getOnlineUpdatedIso()
+        val formatted = OnlineScheduleClient.formatUpdatedTimestamp(updatedIso)
+        b.topAppBar.subtitle = when {
+            offlineError != null && formatted.isNotBlank() -> "Offline • Cached ($formatted)"
+            offlineError != null -> "Offline • Connect to internet & tap Sync"
+            formatted.isNotBlank() -> "Online • Updated $formatted"
+            else -> "Online • Connecting..."
+        }
+    }
+
+    private fun openBrowserUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not open link: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun shareText(text: String, title: String) {

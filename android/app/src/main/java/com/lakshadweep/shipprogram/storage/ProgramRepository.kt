@@ -7,6 +7,7 @@ import com.google.gson.reflect.TypeToken
 import com.lakshadweep.shipprogram.model.ProgramStatus
 import com.lakshadweep.shipprogram.model.SavedPdfDoc
 import com.lakshadweep.shipprogram.model.ShipProgram
+import com.lakshadweep.shipprogram.network.OnlineScheduleClient
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -20,12 +21,6 @@ class ProgramRepository(private val context: Context) {
 
     fun loadPrograms(): MutableList<ShipProgram> {
         if (!programsFile.exists()) {
-            if (!prefs.getBoolean("seeded_once", false)) {
-                val samples = createSamplePrograms()
-                savePrograms(samples)
-                prefs.edit().putBoolean("seeded_once", true).apply()
-                return samples.toMutableList()
-            }
             return mutableListOf()
         }
         return try {
@@ -36,6 +31,30 @@ class ProgramRepository(private val context: Context) {
             mutableListOf()
         }
     }
+
+    fun replaceOnlinePrograms(
+        current: MutableList<ShipProgram>,
+        onlinePrograms: List<ShipProgram>,
+        updatedIso: String,
+        bookingUrl: String
+    ) {
+        val localOnly = current.filter { !it.sourcePdfName.equals(OnlineScheduleClient.ONLINE_SOURCE_TAG, ignoreCase = true) }
+        current.clear()
+        current.addAll(onlinePrograms)
+        current.addAll(localOnly)
+        savePrograms(current)
+        prefs.edit()
+            .putString("online_updated_iso", updatedIso)
+            .putString("online_booking_url", bookingUrl)
+            .putLong("online_synced_epoch_ms", System.currentTimeMillis())
+            .apply()
+    }
+
+    fun getOnlineUpdatedIso(): String = prefs.getString("online_updated_iso", "") ?: ""
+
+    fun getOnlineBookingUrl(): String = prefs.getString("online_booking_url", "") ?: ""
+
+    fun getLastOnlineSyncMs(): Long = prefs.getLong("online_synced_epoch_ms", 0L)
 
     fun savePrograms(list: List<ShipProgram>) {
         programsFile.writeText(gson.toJson(list))

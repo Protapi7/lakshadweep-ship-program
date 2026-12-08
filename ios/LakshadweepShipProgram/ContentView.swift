@@ -31,6 +31,8 @@ enum SortMode: String, CaseIterable {
 
 struct ContentView: View {
     @EnvironmentObject var store: ProgramStore
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @Binding var incomingPdfURL: URL?
 
     @State private var selectedTab = 0
@@ -92,7 +94,12 @@ struct ContentView: View {
         return filtered.sorted { a, b in
             switch sortMode {
             case .departure:
-                return (a.departureDate.isEmpty ? "9999" : a.departureDate) < (b.departureDate.isEmpty ? "9999" : b.departureDate)
+                let aDone = a.statusEnum == .completed
+                let bDone = b.statusEnum == .completed
+                if aDone != bDone { return !aDone }
+                let da = a.departureDate.isEmpty ? "9999" : a.departureDate
+                let db = b.departureDate.isEmpty ? "9999" : b.departureDate
+                return aDone ? (da > db) : (da < db)
             case .release:
                 return (a.releaseDate.isEmpty ? "9999" : a.releaseDate) < (b.releaseDate.isEmpty ? "9999" : b.releaseDate)
             case .ship:
@@ -214,6 +221,14 @@ struct ContentView: View {
                 incomingPdfURL = nil
             }
         }
+        .task {
+            await store.syncOnline(force: true)
+        }
+        .onChange(of: scenePhase) { newPhase in
+            if newPhase == .active {
+                Task { await store.syncOnline(force: false) }
+            }
+        }
         .alert("Status", isPresented: Binding(
             get: { toastMessage != nil },
             set: { if !$0 { toastMessage = nil } }
@@ -229,6 +244,7 @@ struct ContentView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 statsBanner
+                onlineSyncBanner
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -247,19 +263,34 @@ struct ContentView: View {
                 }
 
                 if filteredPrograms.isEmpty {
-                    VStack(spacing: 12) {
-                        Spacer()
-                        Image(systemName: "ferry")
-                            .font(.system(size: 46))
-                            .foregroundStyle(lagoonPrimary.opacity(0.6))
-                        Text("No Ship Programs Found")
-                            .font(.headline)
-                        Text("Upload a Lakshadweep Ship Program PDF or tap + to add a new voyage.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                        Spacer()
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            Spacer(minLength: 60)
+                            Image(systemName: store.isSyncing ? "arrow.triangle.2.circlepath" : "ferry")
+                                .font(.system(size: 46))
+                                .foregroundStyle(lagoonPrimary.opacity(0.6))
+                            Text(store.isSyncing ? "Connecting Online..." : "No Ship Programs Found")
+                                .font(.headline)
+                            Text(store.isSyncing
+                                 ? "Fetching the latest Lakshadweep ship & HSC schedules."
+                                 : "Pull down to sync latest online schedules, upload a PDF, or tap + to add a voyage.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 32)
+                            if !store.isSyncing {
+                                Button("Sync Online Now") {
+                                    Task { await store.syncOnline(force: true) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(lagoonPrimary)
+                            }
+                            Spacer()
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .refreshable {
+                        await store.syncOnline(force: true)
                     }
                 } else {
                     ScrollView {
@@ -269,6 +300,9 @@ struct ContentView: View {
                             }
                         }
                         .padding()
+                    }
+                    .refreshable {
+                        await store.syncOnline(force: true)
                     }
                 }
             }
@@ -282,6 +316,25 @@ struct ContentView: View {
                             ForEach(SortMode.allCases, id: \.self) { mode in
                                 Text(mode.rawValue).tag(mode)
                             }
+                        }
+                        Divider()
+                        Button {
+                            Task { await store.syncOnline(force: true) }
+                        } label: {
+                            Label("Sync Latest Online", systemImage: "arrow.clockwise")
+                        }
+                        Button {
+                            let target = store.onlineBookingUrl.isEmpty ? "https://lakshadweep.irctc.co.in" : store.onlineBookingUrl
+                            if let url = URL(string: target) {
+                                openURL(url)
+                            }
+                        } label: {
+                            Label("Book Tickets Online", systemImage: "ticket")
+                        }
+                        Button {
+                            openURL(OnlineScheduleService.webAppURL)
+                        } label: {
+                            Label("Open Live Web App", systemImage: "safari")
                         }
                         Divider()
                         let allShareText = store.programs.map { $0.shareText() }.joined(separator: "\n\n──────────\n\n")
@@ -308,7 +361,14 @@ struct ContentView: View {
                     }
                 }
 
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        Task { await store.syncOnline(force: true) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(store.isSyncing)
+
                     Button {
                         showAddSheet = true
                     } label: {
@@ -336,6 +396,57 @@ struct ContentView: View {
         .padding(.horizontal)
         .padding(.vertical, 10)
         .background(lagoonPrimary)
+    }
+
+    private var onlineSyncBanner: some View {
+        HStack(spacing: 8) {
+            if store.isSyncing {
+                ProgressView()
+                    .scaleEffect(0.75)
+                Text("Syncing latest online schedule...")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            } else if let err = store.lastSyncError {
+                Image(systemName: "wifi.exclamationmark")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
+                Text(store.onlineUpdatedDisplay.isEmpty ? "Offline: \(err)" : "Offline • Cached (\(store.onlineUpdatedDisplay))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Button("Retry") {
+                    Task { await store.syncOnline(force: true) }
+                }
+                .font(.caption.bold())
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color(red: 0.11, green: 0.50, blue: 0.36))
+                    .font(.caption)
+                Text(store.onlineUpdatedDisplay.isEmpty ? "Online • Connected" : "Online • Updated \(store.onlineUpdatedDisplay)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                if !store.onlineBookingUrl.isEmpty, let url = URL(string: store.onlineBookingUrl) {
+                    Button("Book Tickets") {
+                        openURL(url)
+                    }
+                    .font(.caption.bold())
+                    .tint(lagoonPrimary)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Color.white)
+        .overlay(
+            Rectangle()
+                .fill(Color(red: 0.84, green: 0.90, blue: 0.91))
+                .frame(height: 0.5),
+            alignment: .bottom
+        )
     }
 
     private func statTile(title: String, value: String, color: Color) -> some View {

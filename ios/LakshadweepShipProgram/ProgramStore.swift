@@ -4,9 +4,15 @@ import SwiftUI
 final class ProgramStore: ObservableObject {
     @Published var programs: [ShipProgram] = []
     @Published var savedPdfs: [SavedPdfDoc] = []
+    @Published var isSyncing: Bool = false
+    @Published var lastSyncError: String? = nil
+    @Published var onlineUpdatedIso: String = ""
+    @Published var onlineBookingUrl: String = ""
 
     private let fm = FileManager.default
-    private let seededKey = "lakshadweep_ship_seeded_v1"
+    private let updatedIsoKey = "lakshadweep_online_updated_iso"
+    private let bookingUrlKey = "lakshadweep_online_booking_url"
+    private let lastSyncTimeKey = "lakshadweep_online_last_sync_epoch"
 
     private var docsDir: URL {
         fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -23,23 +29,60 @@ final class ProgramStore: ObservableObject {
     private var programsURL: URL { docsDir.appendingPathComponent("ship_programs.json") }
     private var savedPdfsURL: URL { docsDir.appendingPathComponent("saved_pdfs.json") }
 
+    var onlineUpdatedDisplay: String {
+        OnlineScheduleService.formatUpdatedTimestamp(onlineUpdatedIso)
+    }
+
     init() {
         load()
     }
 
     func load() {
+        onlineUpdatedIso = UserDefaults.standard.string(forKey: updatedIsoKey) ?? ""
+        onlineBookingUrl = UserDefaults.standard.string(forKey: bookingUrlKey) ?? ""
+
         if let data = try? Data(contentsOf: programsURL),
            let decoded = try? JSONDecoder().decode([ShipProgram].self, from: data) {
             programs = decoded
-        } else if !UserDefaults.standard.bool(forKey: seededKey) {
-            programs = Self.samplePrograms()
-            UserDefaults.standard.set(true, forKey: seededKey)
-            savePrograms()
         }
 
         if let pdfData = try? Data(contentsOf: savedPdfsURL),
            let decodedPdfs = try? JSONDecoder().decode([SavedPdfDoc].self, from: pdfData) {
             savedPdfs = decodedPdfs
+        }
+    }
+
+    @MainActor
+    func syncOnline(force: Bool = false) async {
+        if isSyncing { return }
+        if !force {
+            let lastSync = UserDefaults.standard.double(forKey: lastSyncTimeKey)
+            let hasOnline = programs.contains {
+                $0.sourcePdfName.caseInsensitiveCompare(OnlineScheduleService.onlineSourceTag) == .orderedSame
+            }
+            if hasOnline && (Date().timeIntervalSince1970 - lastSync) < 30 {
+                return
+            }
+        }
+
+        isSyncing = true
+        lastSyncError = nil
+        defer { isSyncing = false }
+
+        do {
+            let result = try await OnlineScheduleService.fetchLatestSchedule()
+            let localOnly = programs.filter {
+                $0.sourcePdfName.caseInsensitiveCompare(OnlineScheduleService.onlineSourceTag) != .orderedSame
+            }
+            programs = result.programs + localOnly
+            onlineUpdatedIso = result.updatedIso
+            onlineBookingUrl = result.bookingUrl
+            UserDefaults.standard.set(result.updatedIso, forKey: updatedIsoKey)
+            UserDefaults.standard.set(result.bookingUrl, forKey: bookingUrlKey)
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastSyncTimeKey)
+            savePrograms()
+        } catch {
+            lastSyncError = error.localizedDescription
         }
     }
 

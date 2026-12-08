@@ -1,3 +1,18 @@
+# Lakshadweep Ship Program
+
+## NEW: fully online app + admin site (`/docs`)
+- **Users** open the site / install it to the home screen (Android: *Install app*, iPhone: *Share → Add to Home Screen*). It has **no offline cache** — it always loads the latest program, re-checks every minute and when reopened. Users can only **view and share**.
+- **Admin** opens `/admin.html` (not linked anywhere), signs in with a GitHub token that has write access to this repo, uploads the Cochin Port Authority PDF (ship or HSC). The PDF is read in the browser into per-vessel, per-date stops: **Kochi departure → each island (arrival/departure time, next-day arrivals on their own date) → Kochi arrival**. Preview/edit, then **Publish**.
+- **Share** button sends the next sailing + the booking link (set in admin) or, if none is set, the app download link.
+
+### One-time setup
+1. Push this repo to GitHub, then **Settings → Pages → Deploy from branch → `main` / `/docs`**.
+2. **Settings → Developer settings → Fine-grained tokens**: repo-only, *Contents: Read and write*. Keep it private — it *is* the admin password.
+3. Open `https://<user>.github.io/lakshadweep-ship-program/admin.html`, paste repo + token, **Save & check access**.
+
+`docs/data/schedule.json` is the live data. The old native Android/iOS projects below are unchanged (they are offline/local-only).
+
+---
 # Lakshadweep Ship Program (iOS & Android)
 
 Native **Android** (Kotlin + Material 3 + PDFBox + `PdfRenderer`) and **iOS** (SwiftUI + `PDFKit`) mobile application for viewing, importing, editing, and sharing **Lakshadweep Ship Programs** and **Ticket Release Dates**.

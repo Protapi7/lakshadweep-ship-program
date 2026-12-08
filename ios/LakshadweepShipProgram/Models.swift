@@ -131,7 +131,10 @@ enum LakshadweepConstants {
 
 enum DateHelper {
     private static let patterns = [
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd'T'HH:mm:ss",
         "yyyy-MM-dd HH:mm",
+        "yyyy-MM-dd'T'HH:mm",
         "yyyy-MM-dd H:mm",
         "dd/MM/yyyy HH:mm",
         "dd-MM-yyyy HH:mm",

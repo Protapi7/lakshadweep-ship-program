@@ -254,8 +254,8 @@ object OnlineScheduleClient {
             val now = LocalDateTime.now()
             val status = when {
                 parsedDay != null && parsedDay.isBefore(today) -> ProgramStatus.COMPLETED.label
-                parsedDay != null && parsedDay.isEqual(today) -> ProgramStatus.SAILING.label
                 releaseDt != null && releaseDt.isAfter(now) -> ProgramStatus.RELEASING_SOON.label
+                parsedDay != null && parsedDay.isEqual(today) -> ProgramStatus.SAILING.label
                 releaseDt != null -> ProgramStatus.BOOKING_OPEN.label
                 else -> ProgramStatus.SCHEDULED.label
             }
@@ -317,6 +317,7 @@ object OnlineScheduleClient {
         val relDt = if (release.isNotBlank()) DateTimeHelper.parseDateTime(release) else null
         return when {
             arrDt != null && arrDt.isBefore(now) -> ProgramStatus.COMPLETED.label
+            relDt != null && relDt.isAfter(now) -> ProgramStatus.RELEASING_SOON.label
             depDt != null && !depDt.isAfter(now) && (arrDt == null || !arrDt.isBefore(now)) -> {
                 if (arrDt == null && depDt.toLocalDate().isBefore(today.minusDays(5))) {
                     ProgramStatus.COMPLETED.label
@@ -324,7 +325,6 @@ object OnlineScheduleClient {
                     ProgramStatus.SAILING.label
                 }
             }
-            relDt != null && relDt.isAfter(now) -> ProgramStatus.RELEASING_SOON.label
             relDt != null -> ProgramStatus.BOOKING_OPEN.label
             else -> ProgramStatus.SCHEDULED.label
         }

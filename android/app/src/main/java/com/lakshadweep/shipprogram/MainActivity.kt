@@ -3,6 +3,8 @@ package com.lakshadweep.shipprogram
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
@@ -48,6 +50,13 @@ class MainActivity : AppCompatActivity() {
     private var sortMode: Int = 0 // 0 = Departure, 1 = Release, 2 = Ship Name
     @Volatile
     private var isSyncingOnline: Boolean = false
+    private val autoSyncHandler = Handler(Looper.getMainLooper())
+    private val autoSyncRunnable = object : Runnable {
+        override fun run() {
+            syncOnlineSchedule(force = false)
+            autoSyncHandler.postDelayed(this, 60_000L)
+        }
+    }
 
     private val pickPdfLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -121,6 +130,13 @@ class MainActivity : AppCompatActivity() {
         if (elapsed > 30_000L || allPrograms.none { it.sourcePdfName.equals(OnlineScheduleClient.ONLINE_SOURCE_TAG, ignoreCase = true) }) {
             syncOnlineSchedule(force = false)
         }
+        autoSyncHandler.removeCallbacks(autoSyncRunnable)
+        autoSyncHandler.postDelayed(autoSyncRunnable, 60_000L)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        autoSyncHandler.removeCallbacks(autoSyncRunnable)
     }
 
     private fun setupAdapters() {

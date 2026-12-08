@@ -223,6 +223,12 @@ struct ContentView: View {
         }
         .task {
             await store.syncOnline(force: true)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                if scenePhase == .active {
+                    await store.syncOnline(force: true)
+                }
+            }
         }
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active {

@@ -87,7 +87,11 @@ enum OnlineScheduleService {
         request.setValue("no-cache", forHTTPHeaderField: "Pragma")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        config.urlCache = nil
+        let session = URLSession(configuration: config)
+        let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw NSError(
                 domain: "OnlineScheduleService",
@@ -290,10 +294,12 @@ enum OnlineScheduleService {
             let status: String
             if date < todayStr {
                 status = ProgramStatus.completed.rawValue
+            } else if let rel = releaseDt, rel > now {
+                status = ProgramStatus.releasingSoon.rawValue
             } else if date == todayStr {
                 status = ProgramStatus.sailing.rawValue
-            } else if let rel = releaseDt {
-                status = rel > now ? ProgramStatus.releasingSoon.rawValue : ProgramStatus.bookingOpen.rawValue
+            } else if releaseDt != nil {
+                status = ProgramStatus.bookingOpen.rawValue
             } else {
                 status = ProgramStatus.scheduled.rawValue
             }
@@ -329,6 +335,9 @@ enum OnlineScheduleService {
         if let arr = arrDate, arr < now {
             return ProgramStatus.completed.rawValue
         }
+        if let rel = relDate, rel > now {
+            return ProgramStatus.releasingSoon.rawValue
+        }
         if let dep = depDate, dep <= now {
             if arrDate == nil {
                 let depDay = String(departure.prefix(10))
@@ -338,8 +347,8 @@ enum OnlineScheduleService {
             }
             return ProgramStatus.sailing.rawValue
         }
-        if let rel = relDate {
-            return rel > now ? ProgramStatus.releasingSoon.rawValue : ProgramStatus.bookingOpen.rawValue
+        if relDate != nil {
+            return ProgramStatus.bookingOpen.rawValue
         }
         return ProgramStatus.scheduled.rawValue
     }

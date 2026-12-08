@@ -16,6 +16,7 @@ enum OnlineScheduleService {
         let a: String?
         let d: String?
         let n: String?
+        let r: String?
     }
 
     private struct ShipPayload: Decodable {
@@ -67,6 +68,7 @@ enum OnlineScheduleService {
         var departureDateTime: String
         var legs: [DatedStop] = []
         var arrivalDateTime: String = ""
+        var releaseDateTime: String = ""
         var closed: Bool = false
         var hasNcc: Bool = false
     }
@@ -158,6 +160,9 @@ enum OnlineScheduleService {
                         active.arrivalDateTime = "\(date) \(arr)".trimmingCharacters(in: .whitespaces)
                         active.closed = true
                         if stop.n == "NCC" { active.hasNcc = true }
+                        if active.releaseDateTime.isEmpty, let r = stop.r, !r.isEmpty {
+                            active.releaseDateTime = r
+                        }
                         voyages.append(active)
                         current = nil
                     }
@@ -168,6 +173,7 @@ enum OnlineScheduleService {
                         current = MutableVoyage(
                             originPort: "Kochi",
                             departureDateTime: "\(date) \(dep)".trimmingCharacters(in: .whitespaces),
+                            releaseDateTime: stop.r ?? "",
                             hasNcc: stop.n == "NCC"
                         )
                     }
@@ -175,12 +181,16 @@ enum OnlineScheduleService {
                     if var active = current {
                         active.legs.append(DatedStop(date: date, stop: stop))
                         if stop.n == "NCC" { active.hasNcc = true }
+                        if active.releaseDateTime.isEmpty, let r = stop.r, !r.isEmpty {
+                            active.releaseDateTime = r
+                        }
                         current = active
                     } else if (stop.d?.isEmpty == false) || (stop.a?.isEmpty == false) {
                         let depTime = stop.d ?? stop.a ?? ""
                         current = MutableVoyage(
                             originPort: stop.p,
                             departureDateTime: "\(date) \(depTime)".trimmingCharacters(in: .whitespaces),
+                            releaseDateTime: stop.r ?? "",
                             hasNcc: stop.n == "NCC"
                         )
                     }
@@ -220,6 +230,7 @@ enum OnlineScheduleService {
             let status = computeShipStatus(
                 departure: v.departureDateTime,
                 arrival: v.arrivalDateTime,
+                release: v.releaseDateTime,
                 now: now,
                 todayStr: todayStr
             )
@@ -231,7 +242,7 @@ enum OnlineScheduleService {
                 route: routeParts.joined(separator: " → "),
                 departureDate: v.departureDateTime,
                 arrivalDate: v.arrivalDateTime,
-                releaseDate: "",
+                releaseDate: v.releaseDateTime,
                 status: status,
                 classes: "1st Class, 2nd Class, Bunk",
                 notes: noteParts.joined(separator: " • "),
@@ -272,11 +283,17 @@ enum OnlineScheduleService {
             var noteParts = [legDetails]
             if !bookingUrl.isEmpty { noteParts.append("Book: \(bookingUrl)") }
 
+            let releaseDate = stops.compactMap { $0.r }.first { !$0.isEmpty } ?? ""
+            let releaseDt = releaseDate.isEmpty ? nil : DateHelper.parseDateTime(releaseDate)
+            let now = Date()
+
             let status: String
             if date < todayStr {
                 status = ProgramStatus.completed.rawValue
             } else if date == todayStr {
                 status = ProgramStatus.sailing.rawValue
+            } else if let rel = releaseDt {
+                status = rel > now ? ProgramStatus.releasingSoon.rawValue : ProgramStatus.bookingOpen.rawValue
             } else {
                 status = ProgramStatus.scheduled.rawValue
             }
@@ -288,7 +305,7 @@ enum OnlineScheduleService {
                 route: stops.map { $0.p }.joined(separator: " → "),
                 departureDate: depDateTime,
                 arrivalDate: arrDateTime,
-                releaseDate: "",
+                releaseDate: releaseDate,
                 status: status,
                 classes: "HSC Passenger",
                 notes: noteParts.joined(separator: " • "),
@@ -302,11 +319,13 @@ enum OnlineScheduleService {
     private static func computeShipStatus(
         departure: String,
         arrival: String,
+        release: String,
         now: Date,
         todayStr: String
     ) -> String {
         let arrDate = arrival.isEmpty ? nil : DateHelper.parseDateTime(arrival)
         let depDate = departure.isEmpty ? nil : DateHelper.parseDateTime(departure)
+        let relDate = release.isEmpty ? nil : DateHelper.parseDateTime(release)
         if let arr = arrDate, arr < now {
             return ProgramStatus.completed.rawValue
         }
@@ -318,6 +337,9 @@ enum OnlineScheduleService {
                 }
             }
             return ProgramStatus.sailing.rawValue
+        }
+        if let rel = relDate {
+            return rel > now ? ProgramStatus.releasingSoon.rawValue : ProgramStatus.bookingOpen.rawValue
         }
         return ProgramStatus.scheduled.rawValue
     }

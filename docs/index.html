@@ -7,7 +7,7 @@ header{background:var(--b);color:#fff;padding:calc(12px + env(safe-area-inset-to
 h1{margin:0;font-size:18px}header small{opacity:.85}
 #tabs{display:flex;gap:8px;overflow-x:auto;padding:10px 12px}#tabs button{border:0;border-radius:18px;padding:8px 14px;background:var(--c);color:var(--t);white-space:nowrap;font:inherit}#tabs .on{background:var(--b);color:#fff}
 main{padding:0 12px 90px}.c{background:var(--c);border-radius:12px;padding:12px;margin:8px 0}.nx{border-left:5px solid #f5a623}
-.r{display:flex;gap:10px}.dt{min-width:64px;font-weight:700}.k{background:var(--k);border-radius:8px;padding:3px 8px;margin:2px 4px 2px 0;display:inline-block}.ko{background:#ffe3b0;color:#222}.ly{opacity:.6;font-style:italic}.past{opacity:.45}
+.r{display:flex;gap:10px}.dt{min-width:64px;font-weight:700}.k{background:var(--k);border-radius:8px;padding:3px 8px;margin:2px 4px 2px 0;display:inline-block}.ko{background:#ffe3b0;color:#222}.rel{background:#fff3cd;color:#7a4b00;font-weight:600}.ly{opacity:.6;font-style:italic}.past{opacity:.45}
 h2{font-size:14px;margin:16px 4px 4px;text-transform:uppercase;letter-spacing:.05em;opacity:.7}
 #sh{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));border:0;border-radius:26px;background:#f5a623;color:#222;padding:13px 20px;font:600 15px system-ui;box-shadow:0 3px 10px #0004}
 </style></head><body>
@@ -19,9 +19,13 @@ let D=null,sel=localStorage.ship;
 const iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 const fd=i=>new Date(i+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 const tm=s=>s.a&&s.d?`${s.a} – ${s.d}`:s.a?`Arr ${s.a}`:s.d?`Dep ${s.d}`:'';
+function rtxt(r){if(!r)return'';const d=new Date(r.includes(' ')?r.replace(' ','T'):r+'T00:00');if(isNaN(d))return r;
+ const s=d.toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:true});
+ const m=Math.round((d-Date.now())/6e4);
+ return s+(m<-1440?' (Released)':m<0?' (Open Now)':m<60?` (In ${m}m)`:m<1440?` (In ${Math.floor(m/60)}h ${m%60}m)`:` (In ${Math.floor(m/1440)}d)`);}
 function voy(days){const v=[];let c=null;for(const dt of Object.keys(days).sort())for(const s of days[dt]){
- if(s.p=='Kochi'){if(s.a&&c){c.end={dt,t:s.a};c=null}if(s.d){c={dt,t:s.d,legs:[]};v.push(c)}}else if(c&&s.p!='LAY UP')c.legs.push({dt,s})}return v}
-const vtxt=v=>`Kochi ${fd(v.dt)} ${v.t} → `+v.legs.map(l=>`${l.s.p} ${fd(l.dt)} ${tm(l.s)}`).join(' → ')+(v.end?` → Kochi ${fd(v.end.dt)} ${v.end.t}`:'');
+ if(s.p=='Kochi'){if(s.a&&c){c.end={dt,t:s.a};if(!c.r&&s.r)c.r=s.r;c=null}if(s.d){c={dt,t:s.d,r:s.r||'',legs:[]};v.push(c)}}else if(c&&s.p!='LAY UP'){if(!c.r&&s.r)c.r=s.r;c.legs.push({dt,s})}}return v}
+const vtxt=v=>`Kochi ${fd(v.dt)} ${v.t} → `+v.legs.map(l=>`${l.s.p} ${fd(l.dt)} ${tm(l.s)}`).join(' → ')+(v.end?` → Kochi ${fd(v.end.dt)} ${v.end.t}`:'')+(v.r?`\n🎫 Ticket Release: ${rtxt(v.r)}`:'');
 function nextV(){const t=iso(new Date());return voy(D.ships[sel].days).find(v=>v.dt>=t)}
 function render(){
  const names=Object.keys(D.ships);if(!D.ships[sel])sel=names[0];
@@ -29,9 +33,12 @@ function render(){
  $('upd').textContent='Updated '+new Date(D.updated).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
  const S=D.ships[sel],today=iso(new Date()),V=voy(S.days).filter(v=>(v.end?v.end.dt:v.dt)>=today);let h='';
  if(V.length){h+='<h2>Voyages from Kochi</h2>';V.forEach((v,i)=>{h+=`<div class="c ${i?'':'nx'}"><b>${i?'':'Next · '}Kochi ${fd(v.dt)} · Dep ${v.t}</b><br>`+
-  v.legs.map(l=>`<span class="k">${E(l.s.p)} · ${fd(l.dt)} · ${tm(l.s)}</span>`).join('')+(v.end?`<span class="k ko">Kochi · ${fd(v.end.dt)} · Arr ${v.end.t}</span>`:'')+'</div>'})}
+  v.legs.map(l=>`<span class="k">${E(l.s.p)} · ${fd(l.dt)} · ${tm(l.s)}</span>`).join('')+(v.end?`<span class="k ko">Kochi · ${fd(v.end.dt)} · Arr ${v.end.t}</span>`:'')+
+  (v.r?`<br><span class="k rel">🎫 Release: ${E(rtxt(v.r))}</span>`:'')+'</div>'})}
  h+='<h2>Day by day</h2>';
- for(const dt of Object.keys(S.days).sort())h+=`<div class="c r ${dt<today?'past':''}"><div class="dt">${fd(dt)}</div><div>`+S.days[dt].map(s=>s.p=='LAY UP'?'<span class="ly">Lay up</span>':`<span class="k ${s.p=='Kochi'?'ko':''}">${E(s.p)} · ${tm(s)}${s.n?' ('+E(s.n)+')':''}</span>`).join('')+'</div></div>';
+ for(const dt of Object.keys(S.days).sort()){const rels=S.days[dt].map(s=>s.r).filter(Boolean);
+  h+=`<div class="c r ${dt<today?'past':''}"><div class="dt">${fd(dt)}</div><div>`+S.days[dt].map(s=>s.p=='LAY UP'?'<span class="ly">Lay up</span>':`<span class="k ${s.p=='Kochi'?'ko':''}">${E(s.p)} · ${tm(s)}${s.n?' ('+E(s.n)+')':''}</span>`).join('')+
+  rels.map(r=>`<span class="k rel">🎫 Release: ${E(rtxt(r))}</span>`).join('')+'</div></div>';}
  $('m').innerHTML=h;
 }
 async function load(){try{const r=await fetch('data/schedule.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();

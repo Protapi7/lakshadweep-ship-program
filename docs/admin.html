@@ -34,8 +34,8 @@ button.sm{padding:6px 10px;font-size:12px;margin:0}
 .pill.lay{background:#f3f4f6;color:#666}
 .pill.lay.on{background:#4b5563;color:#fff;border-color:#4b5563}
 .stop{border:1px solid #d7e5ee;border-radius:10px;padding:10px;margin:8px 0;background:#f8fbfd}
-.stop-grid{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:6px;align-items:end}
-@media(max-width:640px){.stop-grid{grid-template-columns:1fr 1fr}}
+.stop-grid{display:grid;grid-template-columns:2fr 1fr 1fr 1.6fr 1fr auto;gap:6px;align-items:end}
+@media(max-width:720px){.stop-grid{grid-template-columns:1fr 1fr}}
 #log{white-space:pre-wrap;font-size:13px;position:sticky;bottom:8px;border:1px solid #c9dce7}
 .ok{color:#0a7a3a;font-weight:600}
 .er{color:#b3261e;font-weight:600}
@@ -280,7 +280,9 @@ function renderStops() {
   $('curDateLabel').textContent = `${selectedShip} · ${selectedDate}`;
   const stops = sh.days[selectedDate] || (sh.days[selectedDate] = []);
 
-  $('stopsList').innerHTML = stops.map((st, idx) => `
+  $('stopsList').innerHTML = stops.map((st, idx) => {
+    const relVal = st.r ? (st.r.includes(' ') ? st.r.replace(' ', 'T').slice(0, 16) : (st.r.includes('T') ? st.r.slice(0, 16) : st.r + 'T10:00')) : '';
+    return `
     <div class="stop">
       <div class="stop-grid">
         <div>
@@ -296,6 +298,10 @@ function renderStops() {
           <input data-idx="${idx}" data-f="d" value="${esc(st.d)}" placeholder="14:30">
         </div>
         <div>
+          <label>Ticket Release Date &amp; Time</label>
+          <input type="datetime-local" data-idx="${idx}" data-f="r" value="${esc(relVal)}">
+        </div>
+        <div>
           <label>Note (e.g. NCC)</label>
           <input data-idx="${idx}" data-f="n" value="${esc(st.n)}" placeholder="">
         </div>
@@ -304,7 +310,8 @@ function renderStops() {
         </div>
       </div>
     </div>
-  `).join('') || '<p class="muted">No stops on this date. Click "+ Add Stop" or "Mark Day LAY UP".</p>';
+  `;
+  }).join('') || '<p class="muted">No stops on this date. Click "+ Add Stop" or "Mark Day LAY UP".</p>';
 }
 
 $('shipPills').onclick = e => {
@@ -327,7 +334,10 @@ $('stopsList').oninput = e => {
   const f = e.target.dataset.f;
   if (idx === undefined || !f) return;
   const stop = schedule.ships[selectedShip].days[selectedDate][Number(idx)];
-  const val = e.target.value.trim();
+  let val = e.target.value.trim();
+  if (f === 'r' && val) {
+    val = val.replace('T', ' ');
+  }
   if (val) stop[f] = val;
   else if (f === 'p') stop.p = '';
   else delete stop[f];

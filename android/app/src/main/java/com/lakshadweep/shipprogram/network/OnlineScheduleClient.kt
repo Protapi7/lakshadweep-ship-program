@@ -32,7 +32,8 @@ object OnlineScheduleClient {
         val port: String,
         val arr: String?,
         val dep: String?,
-        val note: String?
+        val note: String?,
+        val release: String?
     )
 
     private data class DatedStop(
@@ -45,6 +46,7 @@ object OnlineScheduleClient {
         val departureDateTime: String,
         val legs: MutableList<DatedStop> = mutableListOf(),
         var arrivalDateTime: String = "",
+        var releaseDateTime: String = "",
         var closed: Boolean = false,
         var hasNcc: Boolean = false
     )
@@ -130,6 +132,9 @@ object OnlineScheduleClient {
                         current.arrivalDateTime = "$date ${stop.arr}".trim()
                         current.closed = true
                         if (stop.note == "NCC") current.hasNcc = true
+                        if (current.releaseDateTime.isBlank() && !stop.release.isNullOrBlank()) {
+                            current.releaseDateTime = stop.release
+                        }
                         voyages.add(current)
                         current = null
                     }
@@ -140,6 +145,7 @@ object OnlineScheduleClient {
                         current = MutableVoyage(
                             originPort = "Kochi",
                             departureDateTime = "$date ${stop.dep}".trim(),
+                            releaseDateTime = stop.release.orEmpty(),
                             hasNcc = stop.note == "NCC"
                         )
                     }
@@ -148,11 +154,15 @@ object OnlineScheduleClient {
                     if (active != null) {
                         active.legs.add(DatedStop(date, stop))
                         if (stop.note == "NCC") active.hasNcc = true
+                        if (active.releaseDateTime.isBlank() && !stop.release.isNullOrBlank()) {
+                            active.releaseDateTime = stop.release
+                        }
                     } else if (!stop.dep.isNullOrBlank() || !stop.arr.isNullOrBlank()) {
                         val depTime = stop.dep ?: stop.arr ?: ""
                         current = MutableVoyage(
                             originPort = stop.port,
                             departureDateTime = "$date $depTime".trim(),
+                            releaseDateTime = stop.release.orEmpty(),
                             hasNcc = stop.note == "NCC"
                         )
                     }
@@ -187,7 +197,7 @@ object OnlineScheduleClient {
             if (v.hasNcc && !legDetails.contains("(NCC)")) noteParts.add("NCC")
             if (bookingUrl.isNotBlank()) noteParts.add("Book: $bookingUrl")
 
-            val status = computeShipStatus(v.departureDateTime, v.arrivalDateTime, now, today)
+            val status = computeShipStatus(v.departureDateTime, v.arrivalDateTime, v.releaseDateTime, now, today)
             val idSeed = "online|$shipName|${v.departureDateTime}|${routeParts.joinToString("-")}"
 
             ShipProgram(
@@ -198,7 +208,7 @@ object OnlineScheduleClient {
                 route = routeParts.joinToString(" → "),
                 departureDate = v.departureDateTime,
                 arrivalDate = v.arrivalDateTime,
-                releaseDate = "",
+                releaseDate = v.releaseDateTime,
                 status = status,
                 classes = "1st Class, 2nd Class, Bunk",
                 notes = noteParts.joinToString(" • "),
@@ -238,11 +248,15 @@ object OnlineScheduleClient {
             val noteParts = mutableListOf(legDetails)
             if (bookingUrl.isNotBlank()) noteParts.add("Book: $bookingUrl")
 
+            val releaseDate = stops.firstNotNullOfOrNull { it.release?.takeIf(String::isNotBlank) }.orEmpty()
             val parsedDay = try { LocalDate.parse(date) } catch (_: Exception) { null }
+            val releaseDt = if (releaseDate.isNotBlank()) DateTimeHelper.parseDateTime(releaseDate) else null
+            val now = LocalDateTime.now()
             val status = when {
-                parsedDay == null -> ProgramStatus.SCHEDULED.label
-                parsedDay.isBefore(today) -> ProgramStatus.COMPLETED.label
-                parsedDay.isEqual(today) -> ProgramStatus.SAILING.label
+                parsedDay != null && parsedDay.isBefore(today) -> ProgramStatus.COMPLETED.label
+                parsedDay != null && parsedDay.isEqual(today) -> ProgramStatus.SAILING.label
+                releaseDt != null && releaseDt.isAfter(now) -> ProgramStatus.RELEASING_SOON.label
+                releaseDt != null -> ProgramStatus.BOOKING_OPEN.label
                 else -> ProgramStatus.SCHEDULED.label
             }
 
@@ -258,7 +272,7 @@ object OnlineScheduleClient {
                     route = routeStr,
                     departureDate = departureDateTime,
                     arrivalDate = arrivalDateTime,
-                    releaseDate = "",
+                    releaseDate = releaseDate,
                     status = status,
                     classes = "HSC Passenger",
                     notes = noteParts.joinToString(" • "),
@@ -283,7 +297,8 @@ object OnlineScheduleClient {
                     port = port,
                     arr = obj.optString("a").ifBlank { null },
                     dep = obj.optString("d").ifBlank { null },
-                    note = obj.optString("n").ifBlank { null }
+                    note = obj.optString("n").ifBlank { null },
+                    release = obj.optString("r").ifBlank { null }
                 )
             )
         }
@@ -293,11 +308,13 @@ object OnlineScheduleClient {
     private fun computeShipStatus(
         departure: String,
         arrival: String,
+        release: String,
         now: LocalDateTime,
         today: LocalDate
     ): String {
         val arrDt = if (arrival.isNotBlank()) DateTimeHelper.parseDateTime(arrival) else null
         val depDt = if (departure.isNotBlank()) DateTimeHelper.parseDateTime(departure) else null
+        val relDt = if (release.isNotBlank()) DateTimeHelper.parseDateTime(release) else null
         return when {
             arrDt != null && arrDt.isBefore(now) -> ProgramStatus.COMPLETED.label
             depDt != null && !depDt.isAfter(now) && (arrDt == null || !arrDt.isBefore(now)) -> {
@@ -307,6 +324,8 @@ object OnlineScheduleClient {
                     ProgramStatus.SAILING.label
                 }
             }
+            relDt != null && relDt.isAfter(now) -> ProgramStatus.RELEASING_SOON.label
+            relDt != null -> ProgramStatus.BOOKING_OPEN.label
             else -> ProgramStatus.SCHEDULED.label
         }
     }

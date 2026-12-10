@@ -19,8 +19,9 @@ function parseCards(text){const i=text.indexOf('Alerts & Announcements');if(i>=0
   const lines=seg.split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x&&!/^\d{2}\/\d{2}\/\d{4}$/.test(x));if(!lines.length)continue;
   const title=lines[0],body=lines.slice(1).join('\n'),upd=`${m[3]}-${m[2]}-${m[1]}`;out.push({id:hash(title+'|'+upd+'|'+body),title,text:body,updated:upd})}
  return out}
-function setRel(d,ship,sail,opens,time,released,id){if(!ship||!sail)return;const r=d.releases=(d.releases||[]).filter(x=>!(x.ship==ship&&x.sail==sail));
- r.push({ship,sail,opens:opens?opens+'T'+(time||'00:00'):null,released:!!released,id})}
+function setRel(d,ship,sail,opens,time,released,id,from){if(!ship||!sail||!opens)return;const days=d.ships[ship].days;let day=days[sail];
+ if(!day||!day.length){const p=from&&PORT[from.toLowerCase()];if(!p)return;day=days[sail]=[{p}]}
+ const st=day.find(s=>s.p=='Kochi'&&s.d)||day.find(s=>!['CANCELLED','STANDBY','LAY UP'].includes(s.p));if(st)st.r=opens+' '+(time||'00:00')}
 function applyCard(d,c,log){
  const T=c.title+'\n'+c.text,lines=T.split('\n'),ships=shipsIn(T),tdate=datesIn(c.title)[0];let rev=false;
  // 1) revised programme: "09.12.2026 – Kochi" lines
@@ -39,7 +40,7 @@ function applyCard(d,c,log){
   const bo=m[2].match(/booking opens?\s+on\s+(.+)/i);if(bo)setRel(d,k,tdate,datesIn(bo[1])[0],timeIn(bo[1]),false,c.id)}
  // 3) "Online ticket booking for X sailing ... on <d1> will open on <d2> at <t>"
  if(/booking for[^.]*sailing/i.test(T)&&/(will open|opens?) on/i.test(T)&&ships.length){const ds=datesIn(T),i=T.search(/(will open|opens?) on/i);const od=datesIn(T.slice(i))[0],sd=ds.find(x=>x!==od)||ds[0];
-  setRel(d,key(d,ships[0]),sd,od,timeIn(T.slice(i)),false,c.id);log.push(`${ships[0][0]}: booking for ${sd.slice(5)} opens ${od.slice(5)}`)}
+  setRel(d,key(d,ships[0]),sd,od,timeIn(T.slice(i)),false,c.id,(T.match(/sailing from (\w+)/i)||[])[1]);log.push(`${ships[0][0]}: booking for ${sd.slice(5)} opens ${od.slice(5)}`)}
  // 4) "remaining tickets will be released online on <d> at <t>"
  const rr=T.match(/released(?: online)? on\s+(.+)/i);if(rr&&ships.length&&!/Ticket released\)/.test(T)){const od=datesIn(rr[1])[0],t=timeIn(rr[1]);
   if(od&&t){const sd=(rl.map(x=>x[0]).sort().find(x=>x>=od))||od;setRel(d,key(d,ships[0]),sd,od,t,false,c.id);log.push(`${ships[0][0]}: remaining tickets ${sd.slice(5)} release ${od.slice(5)} ${t}`)}}
@@ -51,7 +52,6 @@ function applyCard(d,c,log){
 function applyAll(d,cards,seen){d.ships=d.ships||{};const log=[],seenS=new Set(seen||[]);
  const todo=cards.map((c,i)=>[c,i]).filter(x=>!seenS.has(x[0].id)).sort((a,b)=>a[0].updated.localeCompare(b[0].updated)||b[1]-a[1]);
  for(const[c]of todo)applyCard(d,c,log);
- const cut=new Date(Date.now()-14*864e5).toISOString().slice(0,10);d.releases=(d.releases||[]).filter(r=>r.sail>=cut);
  d.alerts=cards.slice(0,30).map(c=>({id:c.id,title:c.title,text:c.text,updated:c.updated,kind:/ticket|booking|releas/i.test(c.title+c.text)?'release':'info'}));
  return{log,applied:todo.map(x=>x[0].id)}}
 return{parseCards,applyAll,datesIn,timeIn,hash};

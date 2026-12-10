@@ -1,49 +1,602 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
 <title>Ship Program – Admin</title>
-<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script><script src="parser.js"></script><script src="alerts.js"></script>
-<style>body{margin:0;font:15px/1.4 system-ui,sans-serif;background:#eef4f8;color:#12303f}header{background:#0b5d8a;color:#fff;padding:14px 16px}h1{margin:0;font-size:18px}
-main{max-width:760px;margin:auto;padding:8px 12px 60px}.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0}label{display:block;margin:8px 0 2px;font-size:13px;opacity:.75}
-input,textarea{width:100%;padding:9px;border:1px solid #b9ccd8;border-radius:8px;font:inherit}textarea{height:180px;font:12px monospace}
-button{border:0;border-radius:8px;background:#0b5d8a;color:#fff;padding:10px 16px;font:600 14px system-ui;margin-top:10px}button.g{background:#5b7a8c}#log{white-space:pre-wrap;font-size:13px}.ok{color:#0a7a3a}.er{color:#b3261e}</style></head><body>
-<header><h1>🔐 Admin · Ship Program</h1></header><main>
-<div class="c"><b>1. Access</b>
-<label>GitHub repository (owner/name)</label><input id="repo" value="Protapi7/lakshadweep-ship-program">
-<label>Admin token (fine-grained, Contents: read &amp; write on this repo only)</label><input id="tok" type="password" autocomplete="off">
-<label>Booking link to show on Share (leave empty to share the app download link instead)</label><input id="book" placeholder="https://lakshadweep.irctc.co.in">
-<button id="save">Save &amp; check access</button></div>
-<div class="c"><b>2. Upload schedule PDF</b><p style="margin:4px 0">Ship or HSC programme from Cochin Port Authority. New dates replace the old ones; other dates stay.</p>
-<input id="pdf" type="file" accept="application/pdf"><div id="names"></div>
-<label>Parsed schedule (editable JSON — fix any cell before publishing)</label><textarea id="js" spellcheck="false"></textarea>
-<button id="pub" disabled>Publish to all users</button></div>
-<div class="c"><b>3. Paste IRCTC alerts (optional)</b><p style="margin:4px 0">Copy the text of the Alerts &amp; Announcements page (Ctrl+A, Ctrl+C) and paste it here. Cancellations, revised programmes and ticket-release times are applied and published. The extension does this automatically.</p>
-<textarea id="al" placeholder="Paste alerts page text…"></textarea><button id="alp">Apply alerts &amp; publish</button></div>
-<div class="c" id="log">Not signed in.</div></main>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="parser.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#eef4f8;color:#12303f}
+header{background:#0b5d8a;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+header h1{margin:0;font-size:18px}
+header a{color:#d8f0ff;font-size:13px;text-decoration:none}
+main{max-width:860px;margin:auto;padding:8px 12px 90px}
+.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0;box-shadow:0 1px 3px #0001}
+h2{margin:0 0 8px;font-size:15px;color:#0b5d8a}
+label{display:block;margin:8px 0 3px;font-size:12px;font-weight:600;opacity:.75}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid #b9ccd8;border-radius:8px;font:inherit;background:#fff;color:#12303f}
+textarea{height:200px;font:12px monospace}
+button{border:0;border-radius:8px;background:#0b5d8a;color:#fff;padding:9px 14px;font:600 13px system-ui;cursor:pointer;margin-top:8px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.sec{background:#5b7a8c}
+button.okb{background:#0a7a3a}
+button.warn{background:#c67a00}
+button.del{background:#b3261e;padding:6px 10px;font-size:12px;margin:0}
+button.sm{padding:6px 10px;font-size:12px;margin:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1;min-width:120px}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.pill{background:#e7f2f8;color:#12303f;border:1px solid #b9ccd8;border-radius:16px;padding:5px 11px;font-size:12px;margin:0}
+.pill.on{background:#0b5d8a;color:#fff;border-color:#0b5d8a}
+.pill.lay{background:#f3f4f6;color:#666}
+.pill.lay.on{background:#4b5563;color:#fff;border-color:#4b5563}
+.stop{border:1px solid #d7e5ee;border-radius:10px;padding:10px;margin:8px 0;background:#f8fbfd}
+.stop-grid{display:grid;grid-template-columns:2fr 1fr 1fr 1.6fr 1fr auto;gap:6px;align-items:end}
+@media(max-width:720px){.stop-grid{grid-template-columns:1fr 1fr}}
+#log{white-space:pre-wrap;font-size:13px;position:sticky;bottom:8px;border:1px solid #c9dce7}
+.ok{color:#0a7a3a;font-weight:600}
+.er{color:#b3261e;font-weight:600}
+details{margin-top:8px}
+summary{cursor:pointer;font-weight:600;font-size:13px;color:#0b5d8a}
+.muted{font-size:12px;opacity:.7;margin:4px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>🔐 Admin · Ship Program</h1>
+  <a href="./" target="_blank">View Live App ↗</a>
+</header>
+
+<main>
+  <div class="c">
+    <h2>1. Access</h2>
+    <div class="row">
+      <div>
+        <label>GitHub repository (owner/name)</label>
+        <input id="repo" value="Protapi7/lakshadweep-ship-program">
+      </div>
+      <div>
+        <label>Admin token (fine-grained, Contents: read &amp; write)</label>
+        <input id="tok" type="password" autocomplete="off" placeholder="github_pat_...">
+      </div>
+    </div>
+    <label>Booking link to show on Share (leave empty to share the app link instead)</label>
+    <input id="book" placeholder="https://lakshadweep.irctc.co.in">
+    <div class="pills" style="margin-top:10px">
+      <button id="save" class="sm">Save &amp; check access</button>
+      <button id="loadLive" class="sm sec">Load live schedule</button>
+    </div>
+  </div>
+
+  <div class="c">
+    <h2>2. Upload schedule PDF (optional)</h2>
+    <p class="muted">Upload Ship or HSC PDF from Cochin Port Authority to merge into the schedule below (re-uploading an existing PDF updates it cleanly).</p>
+    <input id="pdf" type="file" accept="application/pdf">
+    <div id="names"></div>
+  </div>
+
+  <div class="c">
+    <h2>3. Direct Schedule Editor</h2>
+    <p class="muted">Edit vessels, dates, island stops, arrival/departure timings, or lay-ups directly without needing a PDF.</p>
+
+    <label>Select Vessel</label>
+    <div id="shipPills" class="pills"></div>
+    <div class="pills">
+      <button id="addShipBtn" class="sm sec" type="button">+ Add Vessel</button>
+      <button id="renameShipBtn" class="sm sec" type="button">Rename Vessel</button>
+      <button id="toggleKindBtn" class="sm sec" type="button">Kind: ship</button>
+      <button id="delShipBtn" class="sm del" type="button">Delete Vessel</button>
+    </div>
+
+    <div id="dateSection" style="display:none">
+      <label>Select or Add Date for <span id="curShipLabel"></span></label>
+      <div id="datePills" class="pills"></div>
+      <div class="row" style="margin-top:6px">
+        <input id="newDate" type="date">
+        <button id="addDateBtn" class="sm" type="button" style="flex:0 0 auto">Open / Add Date</button>
+        <button id="markLayupBtn" class="sm warn" type="button" style="flex:0 0 auto">Mark Day LAY UP</button>
+        <button id="delDateBtn" class="sm del" type="button" style="flex:0 0 auto">Delete Date</button>
+      </div>
+    </div>
+
+    <div id="stopsSection" style="display:none;margin-top:10px">
+      <label>Stops on <span id="curDateLabel"></span></label>
+      <div id="stopsList"></div>
+      <div class="pills">
+        <button id="addStopBtn" class="sm" type="button">+ Add Stop</button>
+        <button id="addKochiDepBtn" class="sm sec" type="button">+ Kochi Dep</button>
+        <button id="addKochiArrBtn" class="sm sec" type="button">+ Kochi Arr</button>
+      </div>
+    </div>
+
+    <details>
+      <summary>Advanced: Raw JSON editor (auto-synced)</summary>
+      <label>Schedule JSON (you can also paste or edit JSON directly)</label>
+      <textarea id="js" spellcheck="false"></textarea>
+      <div class="pills">
+        <button id="applyJsonBtn" class="sm sec" type="button">Apply JSON to Visual Editor</button>
+      </div>
+    </details>
+
+    <div style="margin-top:12px">
+      <button id="pub" class="okb" disabled>Publish to all users</button>
+    </div>
+  </div>
+
+  <div class="c" id="log">Enter token and click "Save &amp; check access" (or "Load live schedule") to begin.</div>
+</main>
+
+<datalist id="portOptions">
+  <option value="Kochi">
+  <option value="Kavaratti">
+  <option value="Agatti">
+  <option value="Minicoy">
+  <option value="Amini">
+  <option value="Andrott">
+  <option value="Kadmat">
+  <option value="Kalpeni">
+  <option value="Kiltan">
+  <option value="Chetlat">
+  <option value="Bitra">
+  <option value="Mangalore">
+  <option value="Beypore">
+  <option value="LAY UP">
+</datalist>
+
 <script>
-pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
-const $=id=>document.getElementById(id),L=(t,c)=>{$('log').innerHTML=`<span class="${c||''}">${t}</span>`};
-for(const k of['repo','tok','book'])if(localStorage['a_'+k])$(k).value=localStorage['a_'+k];
-const H=()=>({Authorization:'Bearer '+$('tok').value.trim(),Accept:'application/vnd.github+json'}),API=p=>`https://api.github.com/repos/${$('repo').value.trim()}/${p}`;
-const b64=s=>btoa(unescape(encodeURIComponent(s)));
-let buf=null,fname='';
-$('save').onclick=async()=>{for(const k of['repo','tok','book'])localStorage['a_'+k]=$(k).value.trim();
- try{const r=await fetch(API(''),{headers:H()});const j=await r.json();if(!r.ok)throw j.message;L(j.permissions&&j.permissions.push?'✔ Admin access confirmed for '+j.full_name:'Token works but has no write access','ok'+(j.permissions&&j.permissions.push?'':' er'))}catch(e){L('✘ '+e,'er')}};
-$('pdf').onchange=async e=>{const f=e.target.files[0];if(!f)return;fname=f.name;buf=new Uint8Array(await f.arrayBuffer());L('Reading PDF…');
- try{const r=await ShipParser.parsePdf(pdfjsLib,buf.slice());$('js').value=JSON.stringify(r,null,1);
-  $('names').innerHTML='<label>Vessel names (rename if needed, e.g. “HSC Vessel 4”)</label>'+Object.keys(r.ships).map(n=>`<input data-o="${n}" value="${n}" style="margin:3px 0"> `).join('');
-  const c=Object.values(r.ships).map(s=>Object.keys(s.days).length);L(`Found ${c.length} vessels, ${c.reduce((a,b)=>a+b,0)} vessel-days. Check the JSON, then publish.`,'ok');$('pub').disabled=false}catch(x){L('Could not read PDF: '+x,'er')}};
-async function get(path){const r=await fetch(API('contents/'+path+'?ref=main&t='+Date.now()),{headers:H()});if(r.status==404)return null;if(!r.ok)throw(await r.json()).message;const j=await r.json();return{sha:j.sha,text:decodeURIComponent(escape(atob(j.content.replace(/\n/g,''))))}}
-async function put(path,content64,msg,sha){const r=await fetch(API('contents/'+path),{method:'PUT',headers:H(),body:JSON.stringify({message:msg,content:content64,branch:'main',sha})});if(!r.ok)throw(await r.json()).message}
-$('pub').onclick=async()=>{try{$('pub').disabled=true;L('Publishing…');
- const add=JSON.parse($('js').value),ren={};document.querySelectorAll('#names input').forEach(i=>ren[i.dataset.o]=i.value.trim()||i.dataset.o);
- const a2={ships:{}};for(const[n,s]of Object.entries(add.ships))a2.ships[ren[n]||n]=s;
- const cur=await get('docs/data/schedule.json');const base=cur?JSON.parse(cur.text):{ships:{},sources:[]};
- const out=ShipParser.merge(base,a2);out.updated=new Date().toISOString();out.bookingUrl=$('book').value.trim();
- (out.sources=out.sources||[]).push({name:fname,added:out.updated});
- const safe=out.updated.slice(0,10)+'-'+fname.replace(/[^\w.-]/g,'_');let bin='';for(let i=0;i<buf.length;i+=8192)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+8192));
- await put('docs/data/pdfs/'+safe,btoa(bin),'Add schedule PDF '+fname);
- await put('docs/data/schedule.json',b64(JSON.stringify(out)),'Update ship program',cur&&cur.sha);
- L('✔ Published. All user apps show it within ~1–2 minutes (GitHub Pages rebuild).','ok')}catch(e){L('✘ '+e,'er');$('pub').disabled=false}};
-$('alp').onclick=async()=>{try{L('Applying alerts…');const cards=Alerts.parseCards($('al').value);if(!cards.length)throw'No alert cards found — paste the whole page text (must contain “Updated On:”)';
- const cur=await get('docs/data/schedule.json'),d=cur?JSON.parse(cur.text):{ships:{}},r=Alerts.applyAll(d,cards,[]);d.updated=new Date().toISOString();if($('book').value.trim())d.bookingUrl=$('book').value.trim();
- await put('docs/data/schedule.json',b64(JSON.stringify(d)),'Apply IRCTC alerts',cur&&cur.sha);L('✔ Published '+cards.length+' alerts.\n'+r.log.join('\n'),'ok')}catch(e){L('✘ '+e,'er')}};
-</script></body></html>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+const $ = id => document.getElementById(id);
+const esc = s => String(s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const L = (t, c) => { $('log').innerHTML = `<span class="${c||''}">${esc(t)}</span>`; };
+
+for (const k of ['repo', 'tok', 'book']) {
+  if (localStorage['a_' + k]) $(k).value = localStorage['a_' + k];
+}
+
+const H = () => ({
+  Authorization: 'Bearer ' + $('tok').value.trim(),
+  Accept: 'application/vnd.github+json'
+});
+const API = p => `https://api.github.com/repos/${$('repo').value.trim()}/${p}`;
+const b64 = s => btoa(unescape(encodeURIComponent(s)));
+
+let buf = null;
+let fname = '';
+let schedule = { ships: {}, sources: [] };
+let prePdfSchedule = null;
+let loadedFromServer = false;
+let selectedShip = '';
+let selectedDate = '';
+
+function saveCreds() {
+  for (const k of ['repo', 'tok', 'book']) {
+    localStorage['a_' + k] = $(k).value.trim();
+  }
+}
+
+async function getFile(path) {
+  const r = await fetch(API('contents/' + path + '?ref=main&t=' + Date.now()), { headers: H() });
+  if (r.status === 404) return null;
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.message || ('HTTP ' + r.status));
+  return { sha: j.sha, text: decodeURIComponent(escape(atob(j.content.replace(/\n/g, '')))) };
+}
+
+async function getShaInDir(path) {
+  const parts = path.split('/');
+  const fileName = parts.pop();
+  const dir = parts.join('/');
+  const r = await fetch(API('contents/' + dir + '?ref=main&t=' + Date.now()), { headers: H() });
+  if (r.status === 404) return undefined;
+  if (!r.ok) return undefined;
+  const arr = await r.json();
+  if (!Array.isArray(arr)) return undefined;
+  const hit = arr.find(x => x.name === fileName);
+  return hit ? hit.sha : undefined;
+}
+
+async function putFile(path, content64, msg, sha) {
+  const payload = { message: msg, content: content64, branch: 'main' };
+  if (sha) payload.sha = sha;
+  const r = await fetch(API('contents/' + path), {
+    method: 'PUT',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, H()),
+    body: JSON.stringify(payload)
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.message || ('HTTP ' + r.status));
+  return j;
+}
+
+function syncJsonBox() {
+  $('js').value = JSON.stringify(schedule, null, 2);
+  $('pub').disabled = !Object.keys(schedule.ships || {}).length;
+}
+
+function ensureValidSchedule(obj) {
+  if (!obj || typeof obj !== 'object') obj = {};
+  if (!obj.ships || typeof obj.ships !== 'object') obj.ships = {};
+  for (const [n, s] of Object.entries(obj.ships)) {
+    if (!s.days || typeof s.days !== 'object') s.days = {};
+    if (!s.kind) s.kind = /^HSC/i.test(n) ? 'hsc' : 'ship';
+  }
+  return obj;
+}
+
+function renderEditor() {
+  schedule = ensureValidSchedule(schedule);
+  const shipNames = Object.keys(schedule.ships);
+  if (!selectedShip || !schedule.ships[selectedShip]) {
+    selectedShip = shipNames[0] || '';
+    selectedDate = '';
+  }
+
+  $('shipPills').innerHTML = shipNames.map(n =>
+    `<button type="button" class="pill ${n === selectedShip ? 'on' : ''}" data-ship="${esc(n)}">${esc(n)}</button>`
+  ).join('') || '<span class="muted">No vessels yet. Upload a PDF, load live schedule, or click + Add Vessel.</span>';
+
+  if (selectedShip && schedule.ships[selectedShip]) {
+    const sh = schedule.ships[selectedShip];
+    $('dateSection').style.display = 'block';
+    $('curShipLabel').textContent = selectedShip;
+    $('toggleKindBtn').textContent = 'Kind: ' + (sh.kind || 'ship');
+
+    const dates = Object.keys(sh.days || {}).sort();
+    if (!selectedDate || !sh.days[selectedDate]) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      selectedDate = dates.find(d => d >= todayIso) || dates[dates.length - 1] || '';
+    }
+
+    $('datePills').innerHTML = dates.map(d => {
+      const arr = sh.days[d] || [];
+      const isLay = arr.length === 1 && arr[0].p === 'LAY UP';
+      return `<button type="button" class="pill ${isLay ? 'lay' : ''} ${d === selectedDate ? 'on' : ''}" data-date="${d}">${d}${isLay ? ' (LAY UP)' : ''}</button>`;
+    }).join('') || '<span class="muted">No dates yet. Pick a date below and click Open / Add Date.</span>';
+
+    if (selectedDate) {
+      $('newDate').value = selectedDate;
+      renderStops();
+    } else {
+      $('stopsSection').style.display = 'none';
+    }
+  } else {
+    $('dateSection').style.display = 'none';
+    $('stopsSection').style.display = 'none';
+  }
+
+  syncJsonBox();
+}
+
+function renderStops() {
+  const sh = schedule.ships[selectedShip];
+  if (!sh || !selectedDate) {
+    $('stopsSection').style.display = 'none';
+    return;
+  }
+  $('stopsSection').style.display = 'block';
+  $('curDateLabel').textContent = `${selectedShip} · ${selectedDate}`;
+  const stops = sh.days[selectedDate] || (sh.days[selectedDate] = []);
+
+  $('stopsList').innerHTML = stops.map((st, idx) => {
+    const relVal = st.r ? (st.r.includes(' ') ? st.r.replace(' ', 'T').slice(0, 16) : (st.r.includes('T') ? st.r.slice(0, 16) : st.r + 'T10:00')) : '';
+    return `
+    <div class="stop">
+      <div class="stop-grid">
+        <div>
+          <label>Port / Island</label>
+          <input list="portOptions" data-idx="${idx}" data-f="p" value="${esc(st.p)}" placeholder="Kochi / Kavaratti">
+        </div>
+        <div>
+          <label>Arrival (HH:mm)</label>
+          <input data-idx="${idx}" data-f="a" value="${esc(st.a)}" placeholder="08:00">
+        </div>
+        <div>
+          <label>Departure (HH:mm)</label>
+          <input data-idx="${idx}" data-f="d" value="${esc(st.d)}" placeholder="14:30">
+        </div>
+        <div>
+          <label>Ticket Release Date &amp; Time</label>
+          <input type="datetime-local" data-idx="${idx}" data-f="r" value="${esc(relVal)}">
+        </div>
+        <div>
+          <label>Note (e.g. NCC)</label>
+          <input data-idx="${idx}" data-f="n" value="${esc(st.n)}" placeholder="">
+        </div>
+        <div>
+          <button type="button" class="del" data-del="${idx}">✕</button>
+        </div>
+      </div>
+    </div>
+  `;
+  }).join('') || '<p class="muted">No stops on this date. Click "+ Add Stop" or "Mark Day LAY UP".</p>';
+}
+
+$('shipPills').onclick = e => {
+  const ship = e.target.dataset.ship;
+  if (!ship) return;
+  selectedShip = ship;
+  selectedDate = '';
+  renderEditor();
+};
+
+$('datePills').onclick = e => {
+  const d = e.target.dataset.date;
+  if (!d) return;
+  selectedDate = d;
+  renderEditor();
+};
+
+$('stopsList').oninput = e => {
+  const idx = e.target.dataset.idx;
+  const f = e.target.dataset.f;
+  if (idx === undefined || !f) return;
+  const stop = schedule.ships[selectedShip].days[selectedDate][Number(idx)];
+  let val = e.target.value.trim();
+  if (f === 'r' && val) {
+    val = val.replace('T', ' ');
+  }
+  if (val) stop[f] = val;
+  else if (f === 'p') stop.p = '';
+  else delete stop[f];
+  syncJsonBox();
+};
+
+$('stopsList').onclick = e => {
+  const del = e.target.dataset.del;
+  if (del === undefined) return;
+  schedule.ships[selectedShip].days[selectedDate].splice(Number(del), 1);
+  renderStops();
+  syncJsonBox();
+};
+
+$('addShipBtn').onclick = () => {
+  const name = prompt('Enter vessel name (e.g. MV Kavaratti, MV Corals, HSC Valiyapani):');
+  if (!name || !name.trim()) return;
+  const clean = name.trim();
+  if (!schedule.ships[clean]) {
+    schedule.ships[clean] = { kind: /^HSC/i.test(clean) ? 'hsc' : 'ship', days: {} };
+  }
+  selectedShip = clean;
+  selectedDate = '';
+  renderEditor();
+};
+
+$('renameShipBtn').onclick = () => {
+  if (!selectedShip) return;
+  const next = prompt('New name for ' + selectedShip + ':', selectedShip);
+  if (!next || !next.trim() || next.trim() === selectedShip) return;
+  const clean = next.trim();
+  schedule.ships[clean] = schedule.ships[selectedShip];
+  delete schedule.ships[selectedShip];
+  selectedShip = clean;
+  renderEditor();
+};
+
+$('toggleKindBtn').onclick = () => {
+  if (!selectedShip) return;
+  const sh = schedule.ships[selectedShip];
+  sh.kind = sh.kind === 'hsc' ? 'ship' : 'hsc';
+  renderEditor();
+};
+
+$('delShipBtn').onclick = () => {
+  if (!selectedShip) return;
+  if (!confirm('Remove ' + selectedShip + ' and all its dates?')) return;
+  delete schedule.ships[selectedShip];
+  selectedShip = '';
+  selectedDate = '';
+  renderEditor();
+};
+
+$('addDateBtn').onclick = () => {
+  if (!selectedShip) return;
+  const d = $('newDate').value || new Date().toISOString().slice(0, 10);
+  const days = schedule.ships[selectedShip].days;
+  if (!days[d]) days[d] = [];
+  selectedDate = d;
+  renderEditor();
+};
+
+$('markLayupBtn').onclick = () => {
+  if (!selectedShip) return;
+  const d = $('newDate').value || selectedDate;
+  if (!d) return alert('Pick a date first.');
+  schedule.ships[selectedShip].days[d] = [{ p: 'LAY UP' }];
+  selectedDate = d;
+  renderEditor();
+};
+
+$('delDateBtn').onclick = () => {
+  if (!selectedShip || !selectedDate) return;
+  delete schedule.ships[selectedShip].days[selectedDate];
+  selectedDate = '';
+  renderEditor();
+};
+
+function addStopPreset(stopObj) {
+  if (!selectedShip || !selectedDate) return;
+  const days = schedule.ships[selectedShip].days;
+  if (!days[selectedDate]) days[selectedDate] = [];
+  days[selectedDate] = days[selectedDate].filter(s => s.p !== 'LAY UP');
+  days[selectedDate].push(stopObj);
+  renderStops();
+  syncJsonBox();
+}
+
+$('addStopBtn').onclick = () => addStopPreset({ p: 'Kavaratti', a: '08:00', d: '11:00' });
+$('addKochiDepBtn').onclick = () => addStopPreset({ p: 'Kochi', d: '14:30' });
+$('addKochiArrBtn').onclick = () => addStopPreset({ p: 'Kochi', a: '07:00' });
+
+$('applyJsonBtn').onclick = () => {
+  try {
+    schedule = ensureValidSchedule(JSON.parse($('js').value));
+    renderEditor();
+    L('✔ Applied raw JSON changes to visual editor.', 'ok');
+  } catch (e) {
+    L('✘ Invalid JSON: ' + e.message, 'er');
+  }
+};
+
+async function loadLiveSchedule(quiet) {
+  saveCreds();
+  if (!quiet) L('Loading live schedule from GitHub…');
+  try {
+    const cur = await getFile('docs/data/schedule.json');
+    if (cur) {
+      schedule = ensureValidSchedule(JSON.parse(cur.text));
+      if (schedule.bookingUrl && !$('book').value.trim()) {
+        $('book').value = schedule.bookingUrl;
+        localStorage.a_book = schedule.bookingUrl;
+      }
+      loadedFromServer = true;
+      renderEditor();
+      if (!quiet) {
+        const shipsCount = Object.keys(schedule.ships).length;
+        L(`✔ Loaded live schedule (${shipsCount} vessels). Edit directly or upload a PDF, then Publish.`, 'ok');
+      }
+    } else {
+      schedule = { ships: {}, sources: [] };
+      loadedFromServer = true;
+      renderEditor();
+      if (!quiet) L('No schedule.json yet — create entries or upload a PDF.', 'ok');
+    }
+  } catch (e) {
+    L('✘ Could not load live schedule: ' + e.message, 'er');
+  }
+}
+
+$('save').onclick = async () => {
+  saveCreds();
+  try {
+    const r = await fetch(API(''), { headers: H() });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.message || ('HTTP ' + r.status));
+    if (j.permissions && j.permissions.push) {
+      L('✔ Admin access confirmed for ' + j.full_name + '. Loading live schedule…', 'ok');
+      await loadLiveSchedule(false);
+    } else {
+      L('Token works but has no write access', 'er');
+    }
+  } catch (e) {
+    L('✘ ' + e.message, 'er');
+  }
+};
+
+$('loadLive').onclick = () => loadLiveSchedule(false);
+
+$('pdf').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  fname = f.name;
+  buf = new Uint8Array(await f.arrayBuffer());
+  L('Reading PDF…');
+  try {
+    if (!loadedFromServer && $('tok').value.trim()) {
+      await loadLiveSchedule(true);
+    }
+    prePdfSchedule = JSON.parse(JSON.stringify(schedule));
+    const parsed = await ShipParser.parsePdf(pdfjsLib, buf.slice());
+    const vesselCount = Object.keys(parsed.ships).length;
+    const dayCount = Object.values(parsed.ships).reduce((sum, s) => sum + Object.keys(s.days).length, 0);
+
+    $('names').innerHTML = vesselCount
+      ? '<label>Detected vessels in PDF (rename if needed before merging)</label>' +
+        Object.keys(parsed.ships).map(n => `<input data-o="${esc(n)}" value="${esc(n)}" style="margin:3px 0">`).join('') +
+        '<div class="pills"><button type="button" id="applyRenameBtn" class="sm sec">Apply Vessel Names</button></div>'
+      : '<p class="muted">No structured table detected automatically in PDF — you can still edit or add stops directly below.</p>';
+
+    const mergeParsed = renameMap => {
+      const baseCopy = JSON.parse(JSON.stringify(prePdfSchedule || { ships: {}, sources: [] }));
+      const renamed = { ships: {} };
+      for (const [n, s] of Object.entries(parsed.ships)) {
+        renamed.ships[(renameMap && renameMap[n]) || n] = s;
+      }
+      schedule = ensureValidSchedule(ShipParser.merge(baseCopy, renamed));
+      renderEditor();
+    };
+
+    mergeParsed(null);
+    if ($('applyRenameBtn')) {
+      $('applyRenameBtn').onclick = () => {
+        const ren = {};
+        document.querySelectorAll('#names input').forEach(i => {
+          ren[i.dataset.o] = i.value.trim() || i.dataset.o;
+        });
+        mergeParsed(ren);
+        L('✔ Applied vessel names to schedule.', 'ok');
+      };
+    }
+
+    $('pub').disabled = false;
+    L(`✔ Parsed ${vesselCount} vessel(s), ${dayCount} vessel-day(s) from ${fname}. Review in editor, then Publish.`, 'ok');
+  } catch (x) {
+    L('Could not read PDF: ' + x, 'er');
+  }
+};
+
+$('pub').onclick = async () => {
+  saveCreds();
+  try {
+    $('pub').disabled = true;
+    L('Publishing…');
+
+    // Sync any direct edits made in Raw JSON if user modified textarea
+    let out = ensureValidSchedule(JSON.parse($('js').value));
+
+    // Fetch latest schedule.json SHA (and merge only if we never loaded server state)
+    const cur = await getFile('docs/data/schedule.json');
+    if (!loadedFromServer && cur) {
+      const base = ensureValidSchedule(JSON.parse(cur.text));
+      out = ensureValidSchedule(ShipParser.merge(base, out));
+      if (base.sources && !out.sources) out.sources = base.sources;
+    }
+
+    // Remove empty stop dates cleanly
+    for (const sh of Object.values(out.ships)) {
+      for (const [d, arr] of Object.entries(sh.days)) {
+        const cleaned = (arr || []).filter(s => s && s.p && s.p.trim());
+        if (cleaned.length) sh.days[d] = cleaned;
+        else delete sh.days[d];
+      }
+    }
+
+    out.updated = new Date().toISOString();
+    out.bookingUrl = $('book').value.trim();
+    out.sources = out.sources || [];
+
+    if (buf && fname) {
+      out.sources.push({ name: fname, added: out.updated });
+      const safe = out.updated.slice(0, 10) + '-' + fname.replace(/[^\w.-]/g, '_');
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 8192) {
+        bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
+      }
+      const pdfPath = 'docs/data/pdfs/' + safe;
+      const existingPdfSha = await getShaInDir(pdfPath);
+      await putFile(pdfPath, btoa(bin), (existingPdfSha ? 'Update schedule PDF ' : 'Add schedule PDF ') + fname, existingPdfSha);
+      buf = null;
+      fname = '';
+      prePdfSchedule = null;
+      $('pdf').value = '';
+      $('names').innerHTML = '';
+    } else {
+      out.sources.push({ name: 'Direct Admin Edit', added: out.updated });
+    }
+
+    await putFile('docs/data/schedule.json', b64(JSON.stringify(out)), 'Update ship program', cur ? cur.sha : undefined);
+    schedule = out;
+    loadedFromServer = true;
+    renderEditor();
+    L('✔ Published! Live web app and mobile apps will show the update within ~1–2 minutes.', 'ok');
+  } catch (e) {
+    L('✘ ' + (e.message || e), 'er');
+  } finally {
+    $('pub').disabled = false;
+  }
+};
+</script>
+</body>
+</html>

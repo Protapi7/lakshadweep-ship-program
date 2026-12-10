@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_sync_online"
+        android:icon="@drawable/ic_refresh"
+        android:title="Sync Online"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_book_tickets"
+        android:title="Book Tickets Online"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_open_web"
+        android:title="Open Live Web App"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_sort"
+        android:title="Sort"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_share_all"
+        android:title="Share Full Program"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_export_json"
+        android:title="Export JSON Backup"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_import_json"
+        android:title="Import JSON Backup"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_load_samples"
+        android:title="Load Sample Schedule"
+        app:showAsAction="never" />
+</menu>

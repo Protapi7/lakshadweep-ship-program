@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lakshadweep Ship Program</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg"><meta name="theme-color" content="#0b5d8a">
+<style>
+:root{--b:#0b5d8a;--bg:#eef4f8;--c:#fff;--t:#12303f;--k:#e1f1fb}@media(prefers-color-scheme:dark){:root{--bg:#0e1a22;--c:#182832;--t:#e6f0f5;--k:#21425a}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--t)}
+header{background:var(--b);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 10px;position:sticky;top:0;z-index:5}
+h1{margin:0;font-size:18px}header small{opacity:.85}
+#tabs{display:flex;gap:8px;overflow-x:auto;padding:10px 12px}#tabs button{border:0;border-radius:18px;padding:8px 14px;background:var(--c);color:var(--t);white-space:nowrap;font:inherit}#tabs .on{background:var(--b);color:#fff}
+main{padding:0 12px 90px}.c{background:var(--c);border-radius:12px;padding:12px;margin:8px 0}.nx{border-left:5px solid #f5a623}
+.r{display:flex;gap:10px}.dt{min-width:64px;font-weight:700}.k{background:var(--k);border-radius:8px;padding:3px 8px;margin:2px 4px 2px 0;display:inline-block}.ko{background:#ffe3b0;color:#222}.ly{opacity:.6;font-style:italic}.past{opacity:.45}
+h2{font-size:14px;margin:16px 4px 4px;text-transform:uppercase;letter-spacing:.05em;opacity:.7}
+#x{}.x{text-decoration:line-through;opacity:.55}.cx{background:#fde0de;color:#8a1c14}.rl{display:block;margin-top:4px;font-size:13px}#sh{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));border:0;border-radius:26px;background:#f5a623;color:#222;padding:13px 20px;font:600 15px system-ui;box-shadow:0 3px 10px #0004}
+</style></head><body>
+<header><h1>⚓ Lakshadweep Ship Program</h1><small id="upd">Loading…</small></header>
+<div id="tabs"></div><main id="m"></main><button id="sh">Share</button>
+<script>
+const $=id=>document.getElementById(id),E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let D=null,sel=localStorage.ship;
+const iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const fd=i=>new Date(i+'T00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
+const tm=s=>s.a&&s.d?`${s.a} – ${s.d}`:s.a?`Arr ${s.a}`:s.d?`Dep ${s.d}`:'';
+function voy(days){const v=[];let c=null;for(const dt of Object.keys(days).sort())if(!days[dt].some(s=>s.p=='CANCELLED'))for(const s of days[dt]){
+ if(s.p=='Kochi'){if(s.a&&c){c.end={dt,t:s.a};c=null}if(s.d){c={dt,t:s.d,legs:[]};v.push(c)}}else if(c&&s.p!='LAY UP')c.legs.push({dt,s})}return v}
+const vtxt=v=>`Kochi ${fd(v.dt)} ${v.t} → `+v.legs.map(l=>`${l.s.p} ${fd(l.dt)} ${tm(l.s)}`).join(' → ')+(v.end?` → Kochi ${fd(v.end.dt)} ${v.end.t}`:'');
+function nextV(){const t=iso(new Date());return voy(D.ships[sel].days).find(v=>v.dt>=t)}
+function render(){
+ const names=Object.keys(D.ships);if(!D.ships[sel])sel=names[0];
+ $('tabs').innerHTML=names.map(n=>`<button class="${n==sel?'on':''}" data-n="${E(n)}">${E(n)}</button>`).join('');
+ $('upd').textContent='Updated '+new Date(D.updated).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
+ const S=D.ships[sel],today=iso(new Date()),V=voy(S.days).filter(v=>(v.end?v.end.dt:v.dt)>=today);let h='';
+ const now=new Date(),rel=(D.releases||[]).filter(r=>r.ship==sel),up=rel.filter(r=>r.opens&&new Date(r.opens)>now).sort((a,b)=>a.opens.localeCompare(b.opens));
+ if(up.length)h+='<h2>Ticket releases</h2>'+up.slice(0,4).map((r,i)=>`<div class="c ${i?'':'nx'}">🎫 <b>${fd(r.sail)} sailing</b> — booking opens <b>${fd(r.opens.slice(0,10))} · ${r.opens.slice(11)}</b></div>`).join('');
+ if(D.alerts&&D.alerts.length)h+='<h2>IRCTC notices</h2>'+D.alerts.slice(0,8).map(a=>`<div class="c ${a.kind=='release'?'nx':''}" style="white-space:pre-line"><b>${E(a.title||'')}</b> <small>· ${fd(a.updated||D.updated.slice(0,10))}</small>\n${E(a.text||'')}</div>`).join('');
+ if(V.length){h+='<h2>Voyages from Kochi</h2>';V.forEach((v,i)=>{h+=`<div class="c ${i?'':'nx'}"><b>${i?'':'Next · '}Kochi ${fd(v.dt)} · Dep ${v.t}</b><br>`+
+  v.legs.map(l=>`<span class="k">${E(l.s.p)} · ${fd(l.dt)} · ${tm(l.s)}</span>`).join('')+(v.end?`<span class="k ko">Kochi · ${fd(v.end.dt)} · Arr ${v.end.t}</span>`:'')+'</div>'})}
+ h+='<h2>Day by day</h2>';
+ const rl=(dt)=>rel.filter(r=>r.sail==dt).map(r=>`<span class="rl">🎫 ${r.opens&&new Date(r.opens)>now?'Booking opens '+fd(r.opens.slice(0,10))+' · '+r.opens.slice(11):'Booking open'}</span>`).join('');
+ for(const dt of Object.keys(S.days).sort()){const st=S.days[dt],cx=st.find(s=>s.p=='CANCELLED');
+  h+=`<div class="c r ${dt<today?'past':''}"><div class="dt">${fd(dt)}</div><div>`+st.map(s=>s.p=='CANCELLED'?`<span class="k cx">✖ Cancelled${s.n?' · '+E(s.n):''}</span>`:s.p=='LAY UP'?'<span class="ly">Lay up</span>':s.p=='STANDBY'?'<span class="k">Standby</span>':`<span class="k ${s.p=='Kochi'?'ko':''} ${cx?'x':''}">${E(s.p)}${tm(s)?' · '+tm(s):''}${s.n?' ('+E(s.n)+')':''}</span>`).join('')+rl(dt)+'</div></div>'}
+ $('m').innerHTML=h;
+}
+async function load(){try{const r=await fetch('data/schedule.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();
+ if(!D||j.updated!=D.updated){D=j;render()}}catch(e){if(!D)$('upd').textContent='Offline — connect to the internet to see the latest program'}}
+$('tabs').onclick=e=>{const n=e.target.dataset.n;if(n){sel=localStorage.ship=n;render()}};
+$('sh').onclick=async()=>{if(!D)return;const v=nextV(),site=location.href.split('#')[0].replace(/index\.html$/,'');
+ const link=D.bookingUrl?`Book tickets: ${D.bookingUrl}`:`Get the Lakshadweep Ship Program app: ${site}`;
+ const text=`⚓ ${sel}\n`+(v?'Next sailing: '+vtxt(v):'No upcoming sailing listed')+`\n\n${link}`;
+ try{if(navigator.share)await navigator.share({title:'Lakshadweep Ship Program',text});else{await navigator.clipboard.writeText(text);alert('Copied to clipboard')}}catch(e){}};
+load();setInterval(load,6e4);document.addEventListener('visibilitychange',()=>!document.hidden&&load());
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>

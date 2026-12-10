@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Ship Program – Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script><script src="parser.js"></script><script src="alerts.js"></script>
+<style>body{margin:0;font:15px/1.4 system-ui,sans-serif;background:#eef4f8;color:#12303f}header{background:#0b5d8a;color:#fff;padding:14px 16px}h1{margin:0;font-size:18px}
+main{max-width:760px;margin:auto;padding:8px 12px 60px}.c{background:#fff;border-radius:12px;padding:14px;margin:10px 0}label{display:block;margin:8px 0 2px;font-size:13px;opacity:.75}
+input,textarea{width:100%;padding:9px;border:1px solid #b9ccd8;border-radius:8px;font:inherit}textarea{height:180px;font:12px monospace}
+button{border:0;border-radius:8px;background:#0b5d8a;color:#fff;padding:10px 16px;font:600 14px system-ui;margin-top:10px}button.g{background:#5b7a8c}#log{white-space:pre-wrap;font-size:13px}.ok{color:#0a7a3a}.er{color:#b3261e}</style></head><body>
+<header><h1>🔐 Admin · Ship Program</h1></header><main>
+<div class="c"><b>1. Access</b>
+<label>GitHub repository (owner/name)</label><input id="repo" value="Protapi7/lakshadweep-ship-program">
+<label>Admin token (fine-grained, Contents: read &amp; write on this repo only)</label><input id="tok" type="password" autocomplete="off">
+<label>Booking link to show on Share (leave empty to share the app download link instead)</label><input id="book" placeholder="https://lakshadweep.irctc.co.in">
+<button id="save">Save &amp; check access</button></div>
+<div class="c"><b>2. Upload schedule PDF</b><p style="margin:4px 0">Ship or HSC programme from Cochin Port Authority. New dates replace the old ones; other dates stay.</p>
+<input id="pdf" type="file" accept="application/pdf"><div id="names"></div>
+<label>Parsed schedule (editable JSON — fix any cell before publishing)</label><textarea id="js" spellcheck="false"></textarea>
+<button id="pub" disabled>Publish to all users</button></div>
+<div class="c"><b>3. Paste IRCTC alerts (optional)</b><p style="margin:4px 0">Copy the text of the Alerts &amp; Announcements page (Ctrl+A, Ctrl+C) and paste it here. Cancellations, revised programmes and ticket-release times are applied and published. The extension does this automatically.</p>
+<textarea id="al" placeholder="Paste alerts page text…"></textarea><button id="alp">Apply alerts &amp; publish</button></div>
+<div class="c" id="log">Not signed in.</div></main>
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+const $=id=>document.getElementById(id),L=(t,c)=>{$('log').innerHTML=`<span class="${c||''}">${t}</span>`};
+for(const k of['repo','tok','book'])if(localStorage['a_'+k])$(k).value=localStorage['a_'+k];
+const H=()=>({Authorization:'Bearer '+$('tok').value.trim(),Accept:'application/vnd.github+json'}),API=p=>`https://api.github.com/repos/${$('repo').value.trim()}/${p}`;
+const b64=s=>btoa(unescape(encodeURIComponent(s)));
+let buf=null,fname='';
+$('save').onclick=async()=>{for(const k of['repo','tok','book'])localStorage['a_'+k]=$(k).value.trim();
+ try{const r=await fetch(API(''),{headers:H()});const j=await r.json();if(!r.ok)throw j.message;L(j.permissions&&j.permissions.push?'✔ Admin access confirmed for '+j.full_name:'Token works but has no write access','ok'+(j.permissions&&j.permissions.push?'':' er'))}catch(e){L('✘ '+e,'er')}};
+$('pdf').onchange=async e=>{const f=e.target.files[0];if(!f)return;fname=f.name;buf=new Uint8Array(await f.arrayBuffer());L('Reading PDF…');
+ try{const r=await ShipParser.parsePdf(pdfjsLib,buf.slice());$('js').value=JSON.stringify(r,null,1);
+  $('names').innerHTML='<label>Vessel names (rename if needed, e.g. “HSC Vessel 4”)</label>'+Object.keys(r.ships).map(n=>`<input data-o="${n}" value="${n}" style="margin:3px 0"> `).join('');
+  const c=Object.values(r.ships).map(s=>Object.keys(s.days).length);L(`Found ${c.length} vessels, ${c.reduce((a,b)=>a+b,0)} vessel-days. Check the JSON, then publish.`,'ok');$('pub').disabled=false}catch(x){L('Could not read PDF: '+x,'er')}};
+async function get(path){const r=await fetch(API('contents/'+path+'?ref=main&t='+Date.now()),{headers:H()});if(r.status==404)return null;if(!r.ok)throw(await r.json()).message;const j=await r.json();return{sha:j.sha,text:decodeURIComponent(escape(atob(j.content.replace(/\n/g,''))))}}
+async function put(path,content64,msg,sha){const r=await fetch(API('contents/'+path),{method:'PUT',headers:H(),body:JSON.stringify({message:msg,content:content64,branch:'main',sha})});if(!r.ok)throw(await r.json()).message}
+$('pub').onclick=async()=>{try{$('pub').disabled=true;L('Publishing…');
+ const add=JSON.parse($('js').value),ren={};document.querySelectorAll('#names input').forEach(i=>ren[i.dataset.o]=i.value.trim()||i.dataset.o);
+ const a2={ships:{}};for(const[n,s]of Object.entries(add.ships))a2.ships[ren[n]||n]=s;
+ const cur=await get('docs/data/schedule.json');const base=cur?JSON.parse(cur.text):{ships:{},sources:[]};
+ const out=ShipParser.merge(base,a2);out.updated=new Date().toISOString();out.bookingUrl=$('book').value.trim();
+ (out.sources=out.sources||[]).push({name:fname,added:out.updated});
+ const safe=out.updated.slice(0,10)+'-'+fname.replace(/[^\w.-]/g,'_');let bin='';for(let i=0;i<buf.length;i+=8192)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+8192));
+ await put('docs/data/pdfs/'+safe,btoa(bin),'Add schedule PDF '+fname);
+ await put('docs/data/schedule.json',b64(JSON.stringify(out)),'Update ship program',cur&&cur.sha);
+ L('✔ Published. All user apps show it within ~1–2 minutes (GitHub Pages rebuild).','ok')}catch(e){L('✘ '+e,'er');$('pub').disabled=false}};
+$('alp').onclick=async()=>{try{L('Applying alerts…');const cards=Alerts.parseCards($('al').value);if(!cards.length)throw'No alert cards found — paste the whole page text (must contain “Updated On:”)';
+ const cur=await get('docs/data/schedule.json'),d=cur?JSON.parse(cur.text):{ships:{}},r=Alerts.applyAll(d,cards,[]);d.updated=new Date().toISOString();if($('book').value.trim())d.bookingUrl=$('book').value.trim();
+ await put('docs/data/schedule.json',b64(JSON.stringify(d)),'Apply IRCTC alerts',cur&&cur.sha);L('✔ Published '+cards.length+' alerts.\n'+r.log.join('\n'),'ok')}catch(e){L('✘ '+e,'er')}};
+</script></body></html>

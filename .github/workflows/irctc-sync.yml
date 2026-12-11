@@ -2,11 +2,12 @@ name: Sync IRCTC alerts and schedules (no PC needed)
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '4,14,24,34,44,54 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+  pages: write
 
 concurrency:
   group: irctc-sync
@@ -28,6 +29,8 @@ jobs:
       - name: Read IRCTC alerts page and update schedule
         run: node scripts/scan-irctc.js
       - name: Publish changes
+        id: pub
+        if: always()
         run: |
           if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard docs/data)" ]; then
             git config user.name "irctc-sync"
@@ -36,4 +39,11 @@ jobs:
             git commit -m "Auto-update from IRCTC alerts (server)"
             git pull --rebase -q origin main || true
             git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Refresh website now
+        if: always() && steps.pub.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/pages/builds" || true

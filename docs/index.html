@@ -45,8 +45,10 @@ function render(){
   rels.map(r=>`<span class="k rel">🎫 Release: ${E(rtxt(r))}</span>`).join('')+'</div></div>';}
  $('m').innerHTML=h;
 }
-async function load(){try{const r=await fetch('data/schedule.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();
- if(!D||j.updated!=D.updated){D=j;render()}}catch(e){if(!D)$('upd').textContent='Offline — connect to the internet to see the latest program'}}
+const RAW='https://raw.githubusercontent.com/Protapi7/lakshadweep-ship-program/main/docs/data/schedule.json';
+async function load(){let j=null;
+ for(const u of[RAW+'?t='+Math.floor(Date.now()/30000),'data/schedule.json?t='+Date.now()]){try{const r=await fetch(u,{cache:'no-store'});if(r.ok){const x=await r.json();if(x&&x.ships&&(!j||String(x.updated)>String(j.updated)))j=x}}catch(e){}}
+ if(j){if(!D||j.updated!=D.updated){D=j;render()}}else if(!D)$('upd').textContent='Offline — connect to the internet to see the latest program'}
 $('tabs').onclick=e=>{const n=e.target.dataset.n;if(n){sel=localStorage.ship=n;render()}};
 $('sh').onclick=async()=>{if(!D)return;const v=nextV(),site=location.href.split('#')[0].replace(/index\.html$/,'');
  const link=D.bookingUrl?`Book tickets: ${D.bookingUrl}`:`Get the Lakshadweep Ship Program app: ${site}`;

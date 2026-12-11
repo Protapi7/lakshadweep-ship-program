@@ -8,6 +8,14 @@ const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
 const FILE = path.join(__dirname, '..', 'docs', 'data', 'schedule.json');
 const PDF_DIR = path.join(__dirname, '..', 'docs', 'data', 'pdfs');
 const URLS = (process.env.IRCTC_URLS || 'https://lakshadweep.irctc.co.in/alert-announcements').split(',');
+const SFILE = path.join(__dirname, '..', 'docs', 'data', 'sync-status.json');
+function writeStatus(st) {
+  let old = {};
+  try { old = JSON.parse(fs.readFileSync(SFILE, 'utf8')); } catch (e) {}
+  const key = x => JSON.stringify({ ok: x.ok, error: x.error || '', cards: x.cards || 0, newest: x.newest || '' });
+  if (key(old) === key(st) && Date.now() - new Date(old.lastRun || 0) < 6 * 3600e3) return;
+  fs.writeFileSync(SFILE, JSON.stringify({ ...st, lastRun: new Date().toISOString() }));
+}
 const MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 
 async function readPdf(buf) {
@@ -49,10 +57,12 @@ async function readPdf(buf) {
   if (!cards.length && !pdfs.size) {
     await browser.close();
     const esc = x => x.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A');
+    writeStatus({ ok: false, error: ('Nothing readable: ' + diag.join(' | ')).slice(0, 500) });
     console.log('::error title=IRCTC diagnostics::' + esc(diag.join('\n') + '\nNET:\n' + net.slice(0, 25).join('\n')));
     console.log('::error::Nothing readable on the IRCTC page (site may block GitHub servers, or its layout changed).');
     process.exit(1);
   }
+  writeStatus({ ok: true, cards: cards.length, newest: cards.map(c => c.updated).sort().pop() });
   // new schedule PDFs (first run only records the ones already listed)
   const list = [...pdfs], first = d._seenPdfs === undefined, seenP = new Set(d._seenPdfs || []);
   const fresh = first ? [] : list.filter(u => !seenP.has(u)), parsed = [];
@@ -84,4 +94,4 @@ async function readPdf(buf) {
   d.updated = new Date().toISOString();
   fs.writeFileSync(FILE, JSON.stringify(d));
   console.log('schedule.json updated.');
-})().catch(e => { console.error(e); process.exit(1); });
+})().catch(e => { console.error(e); try { writeStatus({ ok: false, error: String(e && e.message || e).slice(0, 400) }); } catch (x) {} process.exit(1); });

@@ -9,7 +9,7 @@ function timeIn(s){s=s.replace(/\b\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}\b/g,' ');c
  if(!m)return;let h=+m[1];const ap=(m[3]||'').toLowerCase();if(ap=='pm'&&h<12)h+=12;if(ap=='am'&&h==12)h=0;return P2(h)+':'+(m[2]||'00')}
 const V=[['MV Corals',/corals?/i,0],['MV Arabian Sea',/arabian\s*sea|a\/\s*sea/i,0],['MV Lakshadweep Sea',/lakshadweep\s*sea|l\/\s*sea/i,0],['MV Lagoons',/lagoons?/i,0],['MV Kavaratti',/mv\s*kavaratti/i,0],
  ['HSC Valiyapani',/valiyapani/i,1],['HSC Parali',/parali/i,1],['HSC Cheriyapani',/cheriyapani/i,1],['HSC Black Marlin',/black\s*marlin/i,1],['HSC Blue Marlin',/blue\s*marlin/i,1],['HSC Skip Jack',/skip\s*jack/i,1]];
-const shipsIn=t=>V.filter(v=>v[1].test(t));
+const shipsIn=t=>V.map(v=>[v,t.search(v[1])]).filter(x=>x[1]>=0).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
 const key=(d,v)=>Object.keys(d.ships).find(k=>v[1].test(k))||(d.ships[v[0]]={kind:v[2]?'hsc':'ship',days:{}},v[0]);
 const PORT={androth:'Androth',andrott:'Androth'};for(const[c,n]of Object.entries(SP.CODES)){PORT[c.toLowerCase()]=n;PORT[n.toLowerCase()]=n}
 const places=s=>s.split(/\s*[\/,&]\s*|\s+and\s+|\s*[-–—]\s*/i).map(x=>PORT[x.trim().replace(/\.$/,'').toLowerCase()]).filter(Boolean);
@@ -19,7 +19,8 @@ function parseCards(text){const i=text.indexOf('Alerts & Announcements');if(i>=0
   const lines=seg.split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x&&!/^\d{2}\/\d{2}\/\d{4}$/.test(x));if(!lines.length)continue;
   const title=lines[0],body=lines.slice(1).join('\n'),upd=`${m[3]}-${m[2]}-${m[1]}`;out.push({id:hash(title+'|'+upd+'|'+body),title,text:body,updated:upd})}
  return out}
-function setRel(d,ship,sail,opens,time,released,id,from){if(!ship||!sail||!opens)return;const days=d.ships[ship].days;let day=days[sail];
+function setRel(d,ship,sail,opens,time,released,id,from,exKochi){if(!ship||!sail||!opens)return;const days=d.ships[ship].days;let day=days[sail];
+ if(exKochi&&d.ships[ship].kind==='ship'){if(!day)day=days[sail]=[];let k=day.find(s=>s.p=='Kochi'&&(s.d||s.n=='Additional sailing'));if(!k){k={p:'Kochi',n:'Additional sailing'};day.push(k)}k.r=opens+' '+(time||'00:00');return}
  if(!day||!day.length){const p=from&&PORT[from.toLowerCase()];if(!p)return;day=days[sail]=[{p}]}
  const st=day.find(s=>s.p=='Kochi'&&s.d)||day.find(s=>!['CANCELLED','STANDBY','LAY UP'].includes(s.p));if(st)st.r=opens+' '+(time||'00:00')}
 function applyCard(d,c,log){
@@ -40,10 +41,10 @@ function applyCard(d,c,log){
   const bo=m[2].match(/booking opens?\s+on\s+(.+)/i);if(bo)setRel(d,k,tdate,datesIn(bo[1])[0],timeIn(bo[1]),false,c.id)}
  // 3) "Online ticket booking for X sailing ... on <d1> will open on <d2> at <t>"
  if(/booking for[^.]*sailing/i.test(T)&&/(will open|opens?) on/i.test(T)&&ships.length){const ds=datesIn(T),i=T.search(/(will open|opens?) on/i);const od=datesIn(T.slice(i))[0],sd=ds.find(x=>x!==od)||ds[0];
-  setRel(d,key(d,ships[0]),sd,od,timeIn(T.slice(i)),false,c.id,(T.match(/sailing from (\w+)/i)||[])[1]);log.push(`${ships[0][0]}: booking for ${sd.slice(5)} opens ${od.slice(5)}`)}
+  {const fr=(T.match(/sailing from (\w+)/i)||[])[1];setRel(d,key(d,ships[0]),sd,od,timeIn(T.slice(i)),false,c.id,fr,!!fr&&fr.toLowerCase()=='kochi')}log.push(`${ships[0][0]}: booking for ${sd.slice(5)} opens ${od.slice(5)}`)}
  // 4) "remaining tickets will be released online on <d> at <t>"
  const rr=T.match(/released(?: online)? on\s+(.+)/i);if(rr&&ships.length&&!/Ticket released\)/.test(T)){const od=datesIn(rr[1])[0],t=timeIn(rr[1]);
-  if(od&&t){const sd=(rl.map(x=>x[0]).sort().find(x=>x>=od))||od;setRel(d,key(d,ships[0]),sd,od,t,false,c.id);log.push(`${ships[0][0]}: remaining tickets ${sd.slice(5)} release ${od.slice(5)} ${t}`)}}
+  if(od&&t){const ix=T.search(/released(?: online)? on/i),pre=datesIn(T.slice(0,ix)).filter(x=>x!==od),sd=rl.length?((rl.map(x=>x[0]).sort().find(x=>x>=od))||od):(pre.length?pre[pre.length-1]:od);setRel(d,key(d,ships[0]),sd,od,t,false,c.id,undefined,/ex[- ]?kochi/i.test(T));log.push(`${ships[0][0]}: remaining tickets ${sd.slice(5)} release ${od.slice(5)} ${t}`)}}
  // 5) cancellation of whole days (only when this card is not a revised programme)
  if(!rev&&/cancel/i.test(c.title)){const dts=[...new Set(datesIn(c.text))],hsc=/\bHSC/i.test(c.title),why=/cyclon|weather/i.test(T)?'Weather':'Notice';
   const sc=ships.length?ships.map(v=>key(d,v)):Object.keys(d.ships).filter(k=>!hsc||d.ships[k].kind=='hsc');

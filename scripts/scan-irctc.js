@@ -28,21 +28,28 @@ async function readPdf(buf) {
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
   });
   const page = await ctx.newPage();
+  const diag = [], net = [];
+  page.on('response', r => { if (net.length < 40 && ['xhr', 'fetch', 'document'].includes(r.request().resourceType())) net.push(r.status() + ' ' + r.url().slice(0, 110)); });
   let text = '';
   const pdfs = new Set();
   for (const url of URLS) {
     try {
-      await page.goto(url, { waitUntil: 'networkidle', timeout: 60000 });
+      const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      diag.push('goto ' + url + ' -> HTTP ' + (resp && resp.status()));
+      await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(e => diag.push('networkidle: ' + e.message.slice(0, 80)));
       await page.waitForFunction(() => document.body.innerText.includes('Updated On') || document.body.innerText.length > 2000, null, { timeout: 30000 }).catch(() => {});
-      text += '\n' + await page.evaluate(() => document.body.innerText);
+      const t = await page.evaluate(() => document.body.innerText);
+      diag.push('title=' + (await page.title()) + ' textLen=' + t.length + ' sample=' + t.replace(/\s+/g, ' ').slice(0, 160));
+      text += '\n' + t;
       (await page.$$eval('a[href]', as => as.map(a => a.href))).filter(h => /\.pdf(\?|#|$)/i.test(h)).forEach(h => pdfs.add(h));
-    } catch (e) { console.log('Could not load', url, e.message); }
+    } catch (e) { diag.push('load error: ' + e.message.slice(0, 160)); console.log('Could not load', url, e.message); }
   }
   const cards = Alerts.parseCards(text);
   console.log(`Alert cards: ${cards.length}, PDF links: ${pdfs.size}`);
   if (!cards.length && !pdfs.size) {
-    console.log('Page text sample:\n' + text.slice(0, 600));
     await browser.close();
+    const esc = x => x.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A');
+    console.log('::error title=IRCTC diagnostics::' + esc(diag.join('\n') + '\nNET:\n' + net.slice(0, 25).join('\n')));
     console.log('::error::Nothing readable on the IRCTC page (site may block GitHub servers, or its layout changed).');
     process.exit(1);
   }

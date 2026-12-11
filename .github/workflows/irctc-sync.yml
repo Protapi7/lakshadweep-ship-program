@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   pages: write
+  actions: write
 
 concurrency:
   group: irctc-sync
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,3 +48,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/pages/builds" || true
+      # GitHub's own timer is unreliable, so every run starts the next one after a short wait.
+      # The 10-minute timer above stays as a backup if the chain ever stops.
+      - name: Start next check in 4 minutes
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 240
+          gh workflow run irctc-sync.yml --ref main -R "${{ github.repository }}" || true

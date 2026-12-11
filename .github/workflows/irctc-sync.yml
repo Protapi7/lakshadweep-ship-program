@@ -1,0 +1,39 @@
+name: Sync IRCTC alerts and schedules (no PC needed)
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: irctc-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install reader (headless browser + PDF reader)
+        run: |
+          npm install --no-save playwright@1.49.1 pdfjs-dist@3.11.174
+          npx playwright install --with-deps chromium
+      - name: Read IRCTC alerts page and update schedule
+        run: node scripts/scan-irctc.js
+      - name: Publish changes
+        run: |
+          if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard docs/data)" ]; then
+            git config user.name "irctc-sync"
+            git config user.email "actions@users.noreply.github.com"
+            git add docs/data
+            git commit -m "Auto-update from IRCTC alerts (server)"
+            git pull --rebase -q origin main || true
+            git push
+          fi

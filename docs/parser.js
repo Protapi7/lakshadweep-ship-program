@@ -26,8 +26,8 @@ async function parsePdf(lib,buf){
   for(const i of it){const u=i.s.toUpperCase();if(u.length>16)continue;
    for(const[re,nm]of NAMES)if(re.test(u)){hs.push({name:nm,c:i.x+i.w/2,y:i.y});break;}}
   let hy=null;
-  if(hs.length>=2){hy=Math.max(...hs.map(h=>h.y));let v=4;
-   for(const i of it)if(i.s=='50'&&Math.abs(i.y-hy)<40)hs.push({name:'HSC Vessel '+v++,c:i.x+i.w/2,y:i.y});
+  if(hs.length>=2){hy=Math.max(...hs.map(h=>h.y));let v=0;const VN=['HSC Black Marlin','HSC Blue Marlin','HSC Skip Jack'];
+   for(const i of it)if(i.s=='50'&&Math.abs(i.y-hy)<40){hs.push({name:VN[v]||'HSC Vessel '+(v+4),c:i.x+i.w/2,y:i.y});v++}
    hs.sort((a,b)=>a.c-b.c);cols=hs;hsc=hs.some(h=>/^HSC/.test(h.name));}
   if(!cols)continue;
   const dates=it.filter(i=>D.test(i.s)&&i.x+i.w/2<cols[0].c-60).sort((a,b)=>b.y-a.y);

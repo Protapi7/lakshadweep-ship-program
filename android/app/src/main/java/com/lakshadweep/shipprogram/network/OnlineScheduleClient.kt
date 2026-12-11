@@ -124,7 +124,10 @@ object OnlineScheduleClient {
         for (date in sortedDates) {
             val stops = parseStopsArray(daysObj.get(date))
             for (stop in stops) {
-                if (stop.port.equals("LAY UP", ignoreCase = true)) {
+                if (stop.port.equals("LAY UP", ignoreCase = true) ||
+                    stop.port.equals("CANCELLED", ignoreCase = true) ||
+                    stop.port.equals("STANDBY", ignoreCase = true)
+                ) {
                     continue
                 }
                 if (stop.port.equals("Kochi", ignoreCase = true)) {
@@ -227,8 +230,13 @@ object OnlineScheduleClient {
         val result = mutableListOf<ShipProgram>()
 
         for (date in sortedDates) {
-            val stops = parseStopsArray(daysObj.get(date))
-                .filter { !it.port.equals("LAY UP", ignoreCase = true) }
+            val dayStops = parseStopsArray(daysObj.get(date))
+            val cancelStop = dayStops.firstOrNull { it.port.equals("CANCELLED", ignoreCase = true) }
+            val stops = dayStops.filter {
+                !it.port.equals("LAY UP", ignoreCase = true) &&
+                    !it.port.equals("CANCELLED", ignoreCase = true) &&
+                    !it.port.equals("STANDBY", ignoreCase = true)
+            }
             if (stops.isEmpty()) continue
             if (stops.size == 1 && stops[0].arr.isNullOrBlank() && stops[0].dep.isNullOrBlank()) {
                 continue
@@ -246,6 +254,7 @@ object OnlineScheduleClient {
                 if (t.isNotBlank()) "${s.port} ($t)" else s.port
             }
             val noteParts = mutableListOf(legDetails)
+            if (cancelStop != null) noteParts.add(0, "CANCELLED" + (cancelStop.note?.let { " - $it" } ?: ""))
             if (bookingUrl.isNotBlank()) noteParts.add("Book: $bookingUrl")
 
             val releaseDate = stops.firstNotNullOfOrNull { it.release?.takeIf(String::isNotBlank) }.orEmpty()
@@ -253,6 +262,7 @@ object OnlineScheduleClient {
             val releaseDt = if (releaseDate.isNotBlank()) DateTimeHelper.parseDateTime(releaseDate) else null
             val now = LocalDateTime.now()
             val status = when {
+                cancelStop != null -> ProgramStatus.CANCELLED.label
                 parsedDay != null && parsedDay.isBefore(today) -> ProgramStatus.COMPLETED.label
                 releaseDt != null && releaseDt.isAfter(now) -> ProgramStatus.RELEASING_SOON.label
                 parsedDay != null && parsedDay.isEqual(today) -> ProgramStatus.SAILING.label

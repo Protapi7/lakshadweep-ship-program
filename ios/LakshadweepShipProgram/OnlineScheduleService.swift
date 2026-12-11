@@ -156,7 +156,8 @@ enum OnlineScheduleService {
         for date in days.keys.sorted() {
             let stops = days[date] ?? []
             for stop in stops {
-                if stop.p.caseInsensitiveCompare("LAY UP") == .orderedSame {
+                let upperPort = stop.p.uppercased()
+                if upperPort == "LAY UP" || upperPort == "CANCELLED" || upperPort == "STANDBY" {
                     continue
                 }
                 if stop.p.caseInsensitiveCompare("Kochi") == .orderedSame {
@@ -264,8 +265,11 @@ enum OnlineScheduleService {
         var result: [ShipProgram] = []
 
         for date in days.keys.sorted() {
-            let stops = (days[date] ?? []).filter {
-                $0.p.caseInsensitiveCompare("LAY UP") != .orderedSame
+            let dayStops = days[date] ?? []
+            let cancelStop = dayStops.first { $0.p.caseInsensitiveCompare("CANCELLED") == .orderedSame }
+            let stops = dayStops.filter {
+                let u = $0.p.uppercased()
+                return u != "LAY UP" && u != "CANCELLED" && u != "STANDBY"
             }
             if stops.isEmpty { continue }
             if stops.count == 1, (stops[0].a ?? "").isEmpty, (stops[0].d ?? "").isEmpty {
@@ -285,6 +289,7 @@ enum OnlineScheduleService {
             }.joined(separator: " • ")
 
             var noteParts = [legDetails]
+            if let c = cancelStop { noteParts.insert("CANCELLED" + (c.n.map { " - \($0)" } ?? ""), at: 0) }
             if !bookingUrl.isEmpty { noteParts.append("Book: \(bookingUrl)") }
 
             let releaseDate = stops.compactMap { $0.r }.first { !$0.isEmpty } ?? ""
@@ -292,7 +297,9 @@ enum OnlineScheduleService {
             let now = Date()
 
             let status: String
-            if date < todayStr {
+            if cancelStop != nil {
+                status = ProgramStatus.cancelled.rawValue
+            } else if date < todayStr {
                 status = ProgramStatus.completed.rawValue
             } else if let rel = releaseDt, rel > now {
                 status = ProgramStatus.releasingSoon.rawValue

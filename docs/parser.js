@@ -55,6 +55,9 @@ async function parsePdf(lib,buf){
   for(const k of ks)if(!sh.days[k])delete sh.days[k];}
  return{ships};
 }
+function prune(d,keep){keep=keep==null?(d.retentionDays==null?2:+d.retentionDays):+keep;if(!(keep>=0)||keep>=900)return 0;
+ const cut=new Date(Date.now()+19800000-keep*864e5).toISOString().slice(0,10);let n=0;
+ for(const[k,sh]of Object.entries(d.ships||{})){for(const dt of Object.keys(sh.days))if(dt<cut){delete sh.days[dt];n++}if(!Object.keys(sh.days).length)delete d.ships[k]}return n}
 function merge(base,add){base=base||{ships:{}};for(const[n,s]of Object.entries(add.ships)){const b=base.ships[n]=base.ships[n]||{kind:s.kind,days:{}};Object.assign(b.days,s.days);}return base;}
-return{parsePdf,parseCell,merge,CODES};
+return{prune,parsePdf,parseCell,merge,CODES};
 });

@@ -7,6 +7,7 @@
 <title>Ship Program – Admin</title>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script src="parser.js"></script>
+<script src="alerts.js"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#eef4f8;color:#12303f}
@@ -124,6 +125,25 @@ summary{cursor:pointer;font-weight:600;font-size:13px;color:#0b5d8a}
     <div style="margin-top:12px">
       <button id="pub" class="okb" disabled>Publish to all users</button>
     </div>
+  </div>
+
+  <div class="c">
+    <b>Quick update: cancellation / weather warning / notice</b>
+    <p style="margin:4px 0">Publishes straight away to the web app and mobile apps. (The extension also does this automatically from the IRCTC alerts page.)</p>
+    <label>Type</label><select id="qt"><option value="cancel">Cancel sailings</option><option value="notice">Notice only (no schedule change)</option></select>
+    <label>Applies to</label><select id="qs"><option value="HSC">All HSC</option><option value="ALL">All ships and HSC</option><option>MV Corals</option><option>MV Arabian Sea</option><option>MV Lakshadweep Sea</option><option>HSC Valiyapani</option><option>HSC Parali</option><option>HSC Cheriyapani</option><option>HSC Black Marlin</option><option>HSC Blue Marlin</option></select>
+    <label>Dates (for cancellations) e.g. 11.12.2026, 12.12.2026</label><input id="qd">
+    <label>Reason</label><select id="qr"><option>cyclonic warning</option><option>rough weather</option><option>technical reasons</option></select>
+    <label>Notice title (for notice only)</label><input id="qh" placeholder="e.g. Updated schedule will be published soon">
+    <label>Extra message (optional)</label><input id="qm" placeholder="Full refund will be available automatically.">
+    <button id="qpub" class="okb">Publish update</button>
+  </div>
+
+  <div class="c">
+    <b>Auto-clear completed schedules</b>
+    <p style="margin:4px 0">Sailings are removed from the web app and mobile apps this many days after they are completed. Runs automatically every night and on every update.</p>
+    <label>Keep completed days for</label><select id="rk"><option value="1">1 day</option><option value="2" selected>2 days</option><option value="3">3 days</option><option value="5">5 days</option><option value="7">7 days</option><option value="999">Never clear</option></select>
+    <button id="rkb" class="okb">Save &amp; clean now</button>
   </div>
 
   <div class="c" id="log">Enter token and click "Save &amp; check access" (or "Load live schedule") to begin.</div>
@@ -586,6 +606,7 @@ $('pub').onclick = async () => {
       out.sources.push({ name: 'Direct Admin Edit', added: out.updated });
     }
 
+    ShipParser.prune(out);
     await putFile('docs/data/schedule.json', b64(JSON.stringify(out)), 'Update ship program', cur ? cur.sha : undefined);
     schedule = out;
     loadedFromServer = true;
@@ -596,6 +617,48 @@ $('pub').onclick = async () => {
   } finally {
     $('pub').disabled = false;
   }
+};
+
+$('qpub').onclick = async () => {
+  try {
+    $('qpub').disabled = true; L('Publishing update…');
+    const scope = $('qs').value, notice = $('qt').value === 'notice', msg = $('qm').value.trim();
+    const label = scope === 'HSC' ? 'HSC' : scope === 'ALL' ? 'all' : scope;
+    const dates = Alerts.datesIn($('qd').value);
+    let title, text;
+    if (notice) { title = $('qh').value.trim(); if (!title) throw new Error('Enter a notice title'); text = msg; }
+    else {
+      if (!dates.length) throw new Error('Enter at least one date, like 11.12.2026');
+      title = scope === 'HSC' ? 'HSC Cancelled Message' : scope === 'ALL' ? 'Cancelled Message' : scope + ' Cancelled';
+      text = 'Due to the prevailing ' + $('qr').value + ', the published ' + label + ' schedule for ' + dates.map(x => x.split('-').reverse().join('.')).join(', ') + ' has been cancelled.' + (msg ? ' ' + msg : '');
+    }
+    const cur = await getFile('docs/data/schedule.json');
+    const d = cur ? JSON.parse(cur.text) : { ships: {} }, old = d.alerts || [];
+    const card = { id: Alerts.hash(title + text + Date.now()), title, text, updated: new Date().toISOString().slice(0, 10) };
+    const r = Alerts.applyAll(d, [card], []);
+    d.alerts = [d.alerts[0]].concat(old).slice(0, 30);
+    ShipParser.prune(d);
+    d.updated = new Date().toISOString();
+    await putFile('docs/data/schedule.json', b64(JSON.stringify(d)), 'Quick update: ' + title, cur ? cur.sha : undefined);
+    L('✔ Published: ' + title + (r.log.length ? '\n' + r.log.join('\n') : ''), 'ok');
+    if (typeof loadLiveSchedule === 'function') loadLiveSchedule(true);
+  } catch (e) { L('✘ ' + (e.message || e), 'er'); }
+  finally { $('qpub').disabled = false; }
+};
+
+$('rkb').onclick = async () => {
+  try {
+    $('rkb').disabled = true; L('Cleaning…');
+    const cur = await getFile('docs/data/schedule.json');
+    const d = cur ? JSON.parse(cur.text) : { ships: {} };
+    d.retentionDays = +$('rk').value;
+    const n = ShipParser.prune(d, d.retentionDays);
+    d.updated = new Date().toISOString();
+    await putFile('docs/data/schedule.json', b64(JSON.stringify(d)), 'Auto-clear setting: keep ' + d.retentionDays + ' days', cur ? cur.sha : undefined);
+    L('✔ Saved. Removed ' + n + ' completed vessel-day(s).', 'ok');
+    if (typeof loadLiveSchedule === 'function') loadLiveSchedule(true);
+  } catch (e) { L('✘ ' + (e.message || e), 'er'); }
+  finally { $('rkb').disabled = false; }
 };
 </script>
 </body>

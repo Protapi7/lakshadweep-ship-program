@@ -71,11 +71,23 @@ enum OnlineScheduleService {
         var releaseDateTime: String = ""
         var closed: Bool = false
         var hasNcc: Bool = false
+        var additional: Bool = false
     }
 
+    static let rawScheduleURL = "https://raw.githubusercontent.com/Protapi7/lakshadweep-ship-program/main/docs/data/schedule.json"
+
     static func fetchLatestSchedule() async throws -> OnlineScheduleResult {
+        // Newest data comes straight from GitHub; the website copy is the fallback.
+        do {
+            return try await fetchSchedule(from: rawScheduleURL)
+        } catch {
+            return try await fetchSchedule(from: scheduleBaseURL)
+        }
+    }
+
+    private static func fetchSchedule(from baseURL: String) async throws -> OnlineScheduleResult {
         let ts = Int64(Date().timeIntervalSince1970 * 1000)
-        guard let url = URL(string: "\(scheduleBaseURL)?t=\(ts)") else {
+        guard let url = URL(string: "\(baseURL)?t=\(ts)") else {
             throw URLError(.badURL)
         }
         var request = URLRequest(
@@ -171,7 +183,10 @@ enum OnlineScheduleService {
                         voyages.append(active)
                         current = nil
                     }
-                    if let dep = stop.d, !dep.isEmpty {
+                    let additionalSailing = (stop.d ?? "").isEmpty
+                        && (stop.n ?? "").localizedCaseInsensitiveContains("Additional")
+                    if !(stop.d ?? "").isEmpty || additionalSailing {
+                        let dep = stop.d ?? ""
                         if let unclosed = current {
                             voyages.append(unclosed)
                         }
@@ -179,7 +194,8 @@ enum OnlineScheduleService {
                             originPort: "Kochi",
                             departureDateTime: "\(date) \(dep)".trimmingCharacters(in: .whitespaces),
                             releaseDateTime: stop.r ?? "",
-                            hasNcc: stop.n == "NCC"
+                            hasNcc: stop.n == "NCC",
+                            additional: additionalSailing
                         )
                     }
                 } else {
@@ -228,6 +244,7 @@ enum OnlineScheduleService {
             }.joined(separator: " • ")
 
             var noteParts: [String] = []
+            if v.additional { noteParts.append("Additional sailing - departure time to be announced") }
             if !legDetails.isEmpty { noteParts.append(legDetails) }
             if v.hasNcc && !legDetails.contains("(NCC)") { noteParts.append("NCC") }
             if !bookingUrl.isEmpty { noteParts.append("Book: \(bookingUrl)") }

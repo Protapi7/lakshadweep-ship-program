@@ -26,6 +26,8 @@ data class OnlineScheduleResult(
 object OnlineScheduleClient {
     const val WEB_APP_URL = "https://protapi7.github.io/lakshadweep-ship-program/"
     const val SCHEDULE_JSON_URL = "https://protapi7.github.io/lakshadweep-ship-program/data/schedule.json"
+    const val RAW_SCHEDULE_JSON_URL =
+        "https://raw.githubusercontent.com/Protapi7/lakshadweep-ship-program/main/docs/data/schedule.json"
     const val ONLINE_SOURCE_TAG = "Online"
 
     private data class StopEntry(
@@ -48,11 +50,21 @@ object OnlineScheduleClient {
         var arrivalDateTime: String = "",
         var releaseDateTime: String = "",
         var closed: Boolean = false,
-        var hasNcc: Boolean = false
+        var hasNcc: Boolean = false,
+        val additional: Boolean = false
     )
 
     fun fetchLatestSchedule(): OnlineScheduleResult {
-        val url = URL("$SCHEDULE_JSON_URL?t=${System.currentTimeMillis()}")
+        // Newest data comes straight from GitHub; the website copy is the fallback.
+        return try {
+            fetchFrom(RAW_SCHEDULE_JSON_URL)
+        } catch (e: Exception) {
+            fetchFrom(SCHEDULE_JSON_URL)
+        }
+    }
+
+    private fun fetchFrom(baseUrl: String): OnlineScheduleResult {
+        val url = URL("$baseUrl?t=${System.currentTimeMillis()}")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15000
@@ -141,15 +153,18 @@ object OnlineScheduleClient {
                         voyages.add(current)
                         current = null
                     }
-                    if (!stop.dep.isNullOrBlank()) {
+                    val additionalSailing = stop.dep.isNullOrBlank() &&
+                        stop.note?.contains("Additional", ignoreCase = true) == true
+                    if (!stop.dep.isNullOrBlank() || additionalSailing) {
                         if (current != null) {
                             voyages.add(current)
                         }
                         current = MutableVoyage(
                             originPort = "Kochi",
-                            departureDateTime = "$date ${stop.dep}".trim(),
+                            departureDateTime = "$date ${stop.dep.orEmpty()}".trim(),
                             releaseDateTime = stop.release.orEmpty(),
-                            hasNcc = stop.note == "NCC"
+                            hasNcc = stop.note == "NCC",
+                            additional = additionalSailing
                         )
                     }
                 } else {
@@ -196,6 +211,7 @@ object OnlineScheduleClient {
             }
 
             val noteParts = mutableListOf<String>()
+            if (v.additional) noteParts.add("Additional sailing - departure time to be announced")
             if (legDetails.isNotBlank()) noteParts.add(legDetails)
             if (v.hasNcc && !legDetails.contains("(NCC)")) noteParts.add("NCC")
             if (bookingUrl.isNotBlank()) noteParts.add("Book: $bookingUrl")

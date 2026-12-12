@@ -41,6 +41,7 @@ struct ContentView: View {
     @State private var sortMode: SortMode = .departure
 
     @State private var showAddSheet = false
+    @State private var showNotifSettings = false
     @State private var editingProgram: ShipProgram?
     @State private var quickReleaseProgram: ShipProgram?
 
@@ -129,6 +130,9 @@ struct ContentView: View {
                 .tag(2)
         }
         .tint(lagoonPrimary)
+        .sheet(isPresented: $showNotifSettings) {
+            NotificationSettingsView()
+        }
         .sheet(isPresented: $showAddSheet) {
             ProgramEditorSheet(program: nil) { created in
                 store.addProgram(created)
@@ -368,6 +372,12 @@ struct ContentView: View {
                 }
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        showNotifSettings = true
+                    } label: {
+                        Image(systemName: "bell.badge")
+                    }
+
                     Button {
                         Task { await store.syncOnline(force: true) }
                     } label: {

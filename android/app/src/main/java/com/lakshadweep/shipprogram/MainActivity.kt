@@ -1,5 +1,7 @@
 package com.lakshadweep.shipprogram
 
+import com.lakshadweep.shipprogram.notify.NotificationSettingsDialog
+import com.lakshadweep.shipprogram.notify.NotifyScheduler
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -102,6 +104,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NotifyScheduler.ensure(applicationContext)
         PDFBoxResourceLoader.init(applicationContext)
 
         b = ActivityMainBinding.inflate(layoutInflater)
@@ -344,6 +347,10 @@ class MainActivity : AppCompatActivity() {
                 R.id.action_book_tickets -> {
                     val url = repo.getOnlineBookingUrl().ifBlank { "https://lakshadweep.irctc.co.in" }
                     openBrowserUrl(url)
+                    true
+                }
+                R.id.action_notifications -> {
+                    NotificationSettingsDialog.show(this)
                     true
                 }
                 R.id.action_open_web -> {

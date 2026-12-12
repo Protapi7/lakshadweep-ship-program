@@ -7,6 +7,11 @@
         android:title="Sync Online"
         app:showAsAction="always" />
     <item
+        android:id="@+id/action_notifications"
+        android:icon="@drawable/ic_notification"
+        android:title="Notifications"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/action_book_tickets"
         android:title="Book Tickets Online"
         app:showAsAction="never" />

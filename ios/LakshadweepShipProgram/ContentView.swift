@@ -348,7 +348,7 @@ struct ContentView: View {
                         }
                         Divider()
                         let allShareText = store.programs.map { $0.shareText() }.joined(separator: "\n\n──────────\n\n")
-                        ShareLink(item: "🚢 *Lakshadweep Ship Program*\n\n\(allShareText)") {
+                        ShareLink(item: "🚢 *Kappal Info*\n\n\(allShareText)") {
                             Label("Share Full Schedule", systemImage: "square.and.arrow.up")
                         }
                         Button {

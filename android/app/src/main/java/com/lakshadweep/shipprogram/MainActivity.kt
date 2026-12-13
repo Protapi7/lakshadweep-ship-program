@@ -374,7 +374,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "No programs to share", Toast.LENGTH_SHORT).show()
                     } else {
                         val combined = allPrograms.joinToString("\n\n──────────\n\n") { it.toShareText() }
-                        shareText("🚢 *Lakshadweep Ship Program*\n\n$combined", "Share Full Schedule")
+                        shareText("🚢 *Kappal Info*\n\n$combined", "Share Full Schedule")
                     }
                     true
                 }

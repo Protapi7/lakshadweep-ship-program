@@ -35,7 +35,7 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         leadMinutes = defaults.object(forKey: "notif.lead") as? Int ?? 10
         vessels = Set(defaults.stringArray(forKey: "notif.vessels") ?? [])
         knownVessels = defaults.stringArray(forKey: "notif.known") ?? [
-            "MV Corals", "MV Arabian Sea", "MV Lakshadweep Sea", "HSC Valiyapani", "HSC Parali",
+            "MV Corals", "MV Arabian Sea", "MV Lakshadweep Sea", "MV Lagoons", "HSC Valiyapani", "HSC Parali",
             "HSC Cheriyapani", "HSC Black Marlin", "HSC Blue Marlin", "HSC Skip Jack"
         ]
         super.init()

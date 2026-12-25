@@ -43,6 +43,8 @@ function render(){
  for(const dt of Object.keys(S.days).sort()){const rels=S.days[dt].map(s=>s.r).filter(Boolean);
   h+=`<div class="c r ${dt<today?'past':''}"><div class="dt">${fd(dt)}</div><div>`+S.days[dt].map(s=>s.p=='CANCELLED'?`<span class="k cx">✖ Cancelled${s.n?' · '+E(s.n):''}</span>`:s.p=='LAY UP'?'<span class="ly">Lay up</span>':s.p=='STANDBY'?'<span class="k">Standby</span>':`<span class="k ${s.p=='Kochi'?'ko':''} ${S.days[dt].some(x=>x.p=='CANCELLED')?'x':''}">${E(s.p)}${tm(s)?' · '+tm(s):''}${s.n?' ('+E(s.n)+')':''}</span>`).join('')+
   rels.map(r=>`<span class="k rel">🎫 Release: ${E(rtxt(r))}</span>`).join('')+'</div></div>';}
+ const P=(D.sources||[]).filter(s=>s.file).slice(-4).reverse();
+ if(P.length)h+='<h2>Official schedule PDFs</h2>'+P.map(s=>`<div class="c"><a href="data/pdfs/${encodeURIComponent(s.file)}" target="_blank" style="color:inherit">📄 ${E(s.kind||'')} schedule · ${fd((s.docDate||s.added).slice(0,10))}</a></div>`).join('');
  $('m').innerHTML=h;
 }
 const RAW='https://raw.githubusercontent.com/Protapi7/lakshadweep-ship-program/main/docs/data/schedule.json';

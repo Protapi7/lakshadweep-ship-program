@@ -1,6 +1,6 @@
 (function(root,f){var r=f();if(typeof module!=='undefined'&&module.exports)module.exports=r;else root.ShipParser=r;})(this,function(){
 const CODES={KVT:'Kavaratti',AGT:'Agatti',AMN:'Amini',KDM:'Kadmat',KDT:'Kadmat',KLP:'Kalpeni',KLT:'Kiltan',CHT:'Chetlat',BTR:'Bitra',AND:'Androth',MCY:'Minicoy',MNG:'Mangalore',KCH:'Kochi',KOCHI:'Kochi'};
-const NAMES=[[/A\s*\/\s*SEA/,'MV Arabian Sea'],[/L\s*\/?\s*SEA/,'MV Lakshadweep Sea'],[/CORALS/,'MV Corals'],[/VALIYAPANI/,'HSC Valiyapani'],[/PARALI/,'HSC Parali'],[/CHERIYAPANI/,'HSC Cheriyapani']];
+const NAMES=[[/A\s*\/\s*SEA/,'MV Arabian Sea'],[/L\s*\/?\s*SEA/,'MV Lakshadweep Sea'],[/CORALS/,'MV Corals'],[/LAGOONS?/,'MV Lagoons'],[/VALIYAPANI/,'HSC Valiyapani'],[/PARALI/,'HSC Parali'],[/CHERIYAPANI/,'HSC Cheriyapani']];
 const T=s=>s?s.padEnd(4,'0').replace(/^(..)(..)$/,'$1:$2'):undefined;
 function parseCell(t,hsc){
  t=t.toUpperCase().replace(/\s+/g,' ').trim(); if(!t||/^#+$/.test(t))return null;
@@ -25,6 +25,15 @@ async function parsePdf(lib,buf){
   const hs=[];
   for(const i of it){const u=i.s.toUpperCase();if(u.length>16)continue;
    for(const[re,nm]of NAMES)if(re.test(u)){hs.push({name:nm,c:i.x+i.w/2,y:i.y});break;}}
+  // ships that are new to us: read any other vessel name from the table's header row
+  const dh=it.find(i=>/^DATE$/i.test(i.s));
+  if(dh){const band=it.filter(i=>Math.abs(i.y-dh.y)<22),isHsc=band.some(i=>/^HSC\b/i.test(i.s));
+   const title=s=>s.toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).trim();
+   for(const i of band){const u=i.s.toUpperCase().trim(),c=i.x+i.w/2;
+    if(/^(DATE|DAY|HSC|MV|M V)$/.test(u)||/^(STANDBY|CANCELLED|LAY ?UP)$/.test(u)||CODES[u]||Object.values(CODES).some(p=>p.toUpperCase()==u)||NAMES.some(([re])=>re.test(u))||c<=dh.x+dh.w)continue;
+    let m=u.match(/^M\s*\.?\s*V\s*\.?\s+([A-Z][A-Z .]{2,})$/),nm=m&&'MV '+title(m[1]);
+    if(!nm&&isHsc&&(m=u.match(/^(?:HSC\s+)?([A-Z][A-Z .]{3,})$/)))nm='HSC '+title(m[1]);
+    if(nm)hs.push({name:nm,c,y:i.y});}}
   let hy=null;
   if(hs.length>=2){hy=Math.max(...hs.map(h=>h.y));let v=0;const VN=['HSC Black Marlin','HSC Blue Marlin','HSC Skip Jack'];
    for(const i of it)if(i.s=='50'&&Math.abs(i.y-hy)<40){hs.push({name:VN[v]||'HSC Vessel '+(v+4),c:i.x+i.w/2,y:i.y});v++}
@@ -35,8 +44,13 @@ async function parsePdf(lib,buf){
   const gap=dates.length>1?(dates[0].y-dates[dates.length-1].y)/(dates.length-1):40,cen=dates.map(d=>d.y);
   const near=(y,c)=>{let b=0;for(let k=1;k<c.length;k++)if(Math.abs(y-c[k])<Math.abs(y-c[b]))b=k;return b};
   const body=it.filter(i=>!D.test(i.s)&&!DAY.test(i.s)&&i.x+i.w/2>=cols[0].c-60&&!(hy!=null&&i.s=='50'&&Math.abs(i.y-hy)<40)&&(hy==null||i.y<hy-8));
-  const offs=body.map(i=>cen[near(i.y,cen)]-i.y).sort((a,b)=>a-b),off=offs.length?offs[offs.length>>1]:0;
+  const offs=body.filter(i=>Math.abs(i.y-cen[near(i.y,cen)])<Math.min(gap,60)).map(i=>cen[near(i.y,cen)]-i.y).sort((a,b)=>a-b),off=offs.length?offs[offs.length>>1]:0;
   const ctr=cen.map(y=>y-off),grid=ctr.map(()=>cols.map(()=>[]));
+  // continuation pages have no header and may be laid out differently: find the columns from the cells themselves
+  if(hs.length<2){const xs=body.filter(i=>Math.abs(i.y-ctr[near(i.y,ctr)])<=gap*.6).map(i=>i.x+i.w/2).sort((a,b)=>a-b);
+   const cuts=xs.slice(1).map((x,k)=>[x-xs[k],k+1]).sort((a,b)=>b[0]-a[0]).slice(0,cols.length-1);
+   if(cuts.length==cols.length-1&&cuts.every(c=>c[0]>30)){const at=[0,...cuts.map(c=>c[1]).sort((a,b)=>a-b),xs.length];
+    cols=cols.map((h,k)=>{const g=xs.slice(at[k],at[k+1]);return{...h,c:(g[0]+g[g.length-1])/2}});}}
   for(const i of body){const k=near(i.y,ctr);if(Math.abs(i.y-ctr[k])>gap*.6)continue;
    const c=i.x+i.w/2;let j=0;while(j<cols.length-1&&c>=(cols[j].c+cols[j+1].c)/2)j++;grid[k][j].push(i);}
   dates.forEach((d,k)=>{
@@ -58,6 +72,11 @@ async function parsePdf(lib,buf){
 function prune(d,keep){keep=keep==null?(d.retentionDays==null?2:+d.retentionDays):+keep;if(!(keep>=0)||keep>=900)return 0;
  const cut=new Date(Date.now()+19800000-keep*864e5).toISOString().slice(0,10);let n=0;
  for(const[k,sh]of Object.entries(d.ships||{})){for(const dt of Object.keys(sh.days))if(dt<cut){delete sh.days[dt];n++}if(!Object.keys(sh.days).length)delete d.ships[k]}return n}
-function merge(base,add){base=base||{ships:{}};for(const[n,s]of Object.entries(add.ships)){const b=base.ships[n]=base.ships[n]||{kind:s.kind,days:{}};Object.assign(b.days,s.days);}return base;}
+function merge(base,add,replace){base=base||{ships:{}};
+ if(replace)for(const kind of['ship','hsc']){const a=Object.values(add.ships).filter(s=>s.kind==kind),ds=a.flatMap(s=>Object.keys(s.days)).sort();
+  if(a.length<2||!ds.length)continue;
+  for(const[n,s]of Object.entries(base.ships)){if(s.kind!=kind)continue;for(const d of Object.keys(s.days))if(d>=ds[0]&&d<=ds[ds.length-1])delete s.days[d];
+   if(!Object.keys(s.days).length&&!add.ships[n])delete base.ships[n];}}
+ for(const[n,s]of Object.entries(add.ships)){const b=base.ships[n]=base.ships[n]||{kind:s.kind,days:{}};Object.assign(b.days,s.days);}return base;}
 return{prune,parsePdf,parseCell,merge,CODES};
 });

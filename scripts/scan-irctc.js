@@ -65,27 +65,28 @@ async function readPdf(buf) {
   writeStatus({ ok: true, cards: cards.length, newest: cards.map(c => c.updated).sort().pop() });
   // new schedule PDFs (first run only records the ones already listed)
   const list = [...pdfs], first = d._seenPdfs === undefined, seenP = new Set(d._seenPdfs || []);
-  const fresh = first ? [] : list.filter(u => !seenP.has(u)), parsed = [];
+  const fresh = first ? [] : list.filter(u => !seenP.has(u)), parsed = [], failed = new Set(), unreadable = [];
   for (const u of fresh) {
     try {
       const r = await ctx.request.get(u);
       if (!r.ok()) throw new Error('HTTP ' + r.status());
       const buf = await r.body(), res = await readPdf(buf);
       const n = Object.values(res.schedule.ships).reduce((a, s) => a + Object.keys(s.days).length, 0);
-      if (n > 0) parsed.push({ u, buf, ...res }); else console.log('Not a readable schedule, skipped:', u);
-    } catch (e) { console.log('PDF failed', u, e.message); }
+      if (n > 0) parsed.push({ u, buf, ...res }); else { unreadable.push(u); console.log('::warning::Not a readable schedule, skipped: ' + u); }
+    } catch (e) { failed.add(u); console.log('::warning::PDF failed, will retry: ' + u + ' ' + e.message); }
   }
   await browser.close();
   parsed.sort((a, b) => (a.docDate || '').localeCompare(b.docDate || ''));
   for (const p of parsed) {
-    ShipParser.merge(d, p.schedule);
+    ShipParser.merge(d, p.schedule, true);
     const fn = decodeURIComponent(p.u.split('/').pop().split('?')[0]) || 'schedule.pdf';
     fs.mkdirSync(PDF_DIR, { recursive: true });
-    fs.writeFileSync(path.join(PDF_DIR, `${new Date().toISOString().slice(0, 10)}-${fn.replace(/[^\w.-]/g, '_')}`), p.buf);
-    (d.sources = d.sources || []).push({ name: fn, url: p.u, docDate: p.docDate, added: new Date().toISOString(), auto: true });
+    const file = `${new Date().toISOString().slice(0, 10)}-${fn.replace(/[^\w.-]/g, '_')}`;
+    fs.writeFileSync(path.join(PDF_DIR, file), p.buf);
+    (d.sources = d.sources || []).push({ name: fn, url: p.u, docDate: p.docDate, file, kind: Object.values(p.schedule.ships).some(s => s.kind === 'hsc') ? 'HSC' : 'Ship', added: new Date().toISOString(), auto: true });
     console.log('New schedule PDF applied:', fn);
   }
-  d._seenPdfs = [...new Set([...(d._seenPdfs || []), ...list])].slice(-200);
+  d._seenPdfs = [...new Set([...(d._seenPdfs || []), ...list.filter(u => !failed.has(u))])].slice(-200);
   const al = Alerts.applyAll(d, cards, d._seenAlerts);
   d._seenAlerts = [...new Set([...(d._seenAlerts || []), ...al.applied])].slice(-300);
   al.log.forEach(l => console.log('Applied:', l));

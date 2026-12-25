@@ -32,16 +32,19 @@ function applyCard(d,c,log){
  // 2) route lines for a date: "HSC PARALI: KVT- AMN-KDT-AND ..." / "STANDBY"
  if(tdate)for(const l of lines){const m=l.match(/^(?:HSC|MV)?\s*([A-Za-z ]+?):\s*(.+)$/);if(!m)continue;const sv=shipsIn(m[1]);if(!sv.length)continue;const k=key(d,sv[0]),days=d.ships[k].days;
   if(/standby/i.test(m[2])){days[tdate]=[{p:'STANDBY'}];log.push(`${k}: standby ${tdate.slice(5)}`);continue}
-  const r=m[2].match(/^((?:[A-Za-z]{3}\s*[-–—]\s*)+[A-Za-z]{3})\b/);if(!r)continue;const np=places(r[1]);if(!np.length)continue;
+  const r=m[2].match(/^((?:[A-Za-z]{3}(?:\s*[-–—\/]\s*|\s+))+[A-Za-z]{3})\b/);if(!r)continue;const np=places(r[1].trim().replace(/[\s\/\-–—]+/g,'-'));if(!np.length)continue;
   const base=(days[tdate]||[]).filter(s=>s.p!='CANCELLED'&&s.p!='STANDBY'),hadC=(days[tdate]||[]).some(s=>s.p=='CANCELLED'),same=base.map(s=>s.p).join()==np.join();
   let st=same?base:np.map(p=>({p,n:'Revised'}));const e=m[2].match(/ETD from (\w+)\s+(\d{4})\s*hrs?/i);
   if(e){const t=timeIn(e[2]+' hrs'),s0=st.find(s=>s.p.toLowerCase()==e[1].toLowerCase());if(s0&&t)s0.d=t}
   if(!same||hadC||e){days[tdate]=st;log.push(`${k}: route ${tdate.slice(5)} ${np.join('-')}`)}
   if(/ticket released/i.test(m[2]))setRel(d,k,tdate,null,null,true,c.id);
   const bo=m[2].match(/booking opens?\s+on\s+(.+)/i);if(bo)setRel(d,k,tdate,datesIn(bo[1])[0],timeIn(bo[1]),false,c.id)}
- // 3) "Online ticket booking for X sailing ... on <d1> will open on <d2> at <t>"
- if(/booking for[^.]*sailing/i.test(T)&&/(will open|opens?) on/i.test(T)&&ships.length){const ds=datesIn(T),i=T.search(/(will open|opens?) on/i);const od=datesIn(T.slice(i))[0],sd=ds.find(x=>x!==od)||ds[0];
-  {const fr=(T.match(/sailing from (\w+)/i)||[])[1];setRel(d,key(d,ships[0]),sd,od,timeIn(T.slice(i)),false,c.id,fr,!!fr&&fr.toLowerCase()=='kochi')}log.push(`${ships[0][0]}: booking for ${sd.slice(5)} opens ${od.slice(5)}`)}
+ // 3) "Online ticket booking for X ... on <sailing> will (be) open(ed) on <date> at <time>" (a card may list several ships)
+ const OPEN=/(will (be )?open(ed)?|opens?) on/i;
+ for(const l of lines){const sv=shipsIn(l),i=l.search(OPEN);if(!/booking for/i.test(l)||i<0||!sv.length)continue;
+  const od=datesIn(l.slice(i))[0],sd=datesIn(l.slice(0,i))[0]||datesIn(T).find(x=>x!==od);if(!od||!sd)continue;
+  const ex=/ex[- ]*kochi|sailing from kochi/i.test(l),fr=(l.match(/sailing from (\w+)/i)||[])[1];
+  setRel(d,key(d,sv[0]),sd,od,timeIn(l.slice(i)),false,c.id,fr,ex);log.push(`${sv[0][0]}: booking for ${sd.slice(5)} opens ${od.slice(5)}`)}
  // 4) "remaining tickets will be released online on <d> at <t>"
  const rr=T.match(/released(?: online)? on\s+(.+)/i);if(rr&&ships.length&&!/Ticket released\)/.test(T)){const od=datesIn(rr[1])[0],t=timeIn(rr[1]);
   if(od&&t){const ix=T.search(/released(?: online)? on/i),pre=datesIn(T.slice(0,ix)).filter(x=>x!==od),sd=rl.length?((rl.map(x=>x[0]).sort().find(x=>x>=od))||od):(pre.length?pre[pre.length-1]:od);setRel(d,key(d,ships[0]),sd,od,t,false,c.id,undefined,/ex[- ]?kochi/i.test(T));log.push(`${ships[0][0]}: remaining tickets ${sd.slice(5)} release ${od.slice(5)} ${t}`)}}
@@ -53,7 +56,8 @@ function applyCard(d,c,log){
 function applyAll(d,cards,seen){d.ships=d.ships||{};const log=[],seenS=new Set(seen||[]);
  const todo=cards.map((c,i)=>[c,i]).filter(x=>!seenS.has(x[0].id)).sort((a,b)=>a[0].updated.localeCompare(b[0].updated)||b[1]-a[1]);
  for(const[c]of todo)applyCard(d,c,log);
- d.alerts=cards.slice(0,30).map(c=>({id:c.id,title:c.title,text:c.text,updated:c.updated,kind:/ticket|booking|releas/i.test(c.title+c.text)?'release':'info'}));
+ const mine=(d.alerts||[]).filter(a=>a.admin&&Date.now()-new Date(a.updated)<7*864e5&&!cards.some(c=>c.id==a.id));
+ d.alerts=mine.concat(cards.map(c=>({id:c.id,title:c.title,text:c.text,updated:c.updated,kind:/ticket|booking|releas/i.test(c.title+c.text)?'release':'info'}))).slice(0,30);
  return{log,applied:todo.map(x=>x[0].id)}}
 return{parseCards,applyAll,datesIn,timeIn,hash};
 });

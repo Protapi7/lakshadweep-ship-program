@@ -19,7 +19,7 @@ import androidx.core.app.ActivityCompat
 object NotificationSettingsDialog {
     private val LEAD_OPTIONS = listOf(0, 5, 10, 15, 30, 60)
     private val DEFAULT_VESSELS = listOf(
-        "MV Corals", "MV Arabian Sea", "MV Lakshadweep Sea", "HSC Valiyapani", "HSC Parali",
+        "MV Corals", "MV Arabian Sea", "MV Lakshadweep Sea", "MV Lagoons", "HSC Valiyapani", "HSC Parali",
         "HSC Cheriyapani", "HSC Black Marlin", "HSC Blue Marlin", "HSC Skip Jack"
     )
 

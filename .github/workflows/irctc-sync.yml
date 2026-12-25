@@ -36,10 +36,16 @@ jobs:
           if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard docs/data)" ]; then
             git config user.name "irctc-sync"
             git config user.email "actions@users.noreply.github.com"
-            git add docs/data
-            git commit -m "Auto-update from IRCTC alerts (server)"
-            git pull --rebase -q origin main || true
-            git push
+            # If someone (e.g. the admin page) published meanwhile, redo the scan on their newer data.
+            for i in 1 2 3; do
+              git add docs/data
+              git diff --cached --quiet && exit 0
+              git commit -m "Auto-update from IRCTC alerts (server)"
+              git push && break
+              [ $i = 3 ] && exit 1
+              git fetch -q origin main && git reset -q --hard origin/main && git clean -qfd docs/data
+              node scripts/scan-irctc.js
+            done
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Refresh website now

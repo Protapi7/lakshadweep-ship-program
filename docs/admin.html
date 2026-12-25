@@ -6,8 +6,8 @@
 <meta name="robots" content="noindex">
 <title>Kappal Info – Admin</title><link rel="icon" type="image/png" href="favicon.png">
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
-<script src="parser.js"></script>
-<script src="alerts.js"></script>
+<script src="parser.js?v=3"></script>
+<script src="alerts.js?v=3"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#eef4f8;color:#12303f}
@@ -131,7 +131,7 @@ summary{cursor:pointer;font-weight:600;font-size:13px;color:#0b5d8a}
     <b>Quick update: cancellation / weather warning / notice</b>
     <p style="margin:4px 0">Publishes straight away to the web app and mobile apps. (The extension also does this automatically from the IRCTC alerts page.)</p>
     <label>Type</label><select id="qt"><option value="cancel">Cancel sailings</option><option value="notice">Notice only (no schedule change)</option></select>
-    <label>Applies to</label><select id="qs"><option value="HSC">All HSC</option><option value="ALL">All ships and HSC</option><option>MV Corals</option><option>MV Arabian Sea</option><option>MV Lakshadweep Sea</option><option>HSC Valiyapani</option><option>HSC Parali</option><option>HSC Cheriyapani</option><option>HSC Black Marlin</option><option>HSC Blue Marlin</option></select>
+    <label>Applies to</label><select id="qs"><option value="HSC">All HSC</option><option value="ALL">All ships and HSC</option><option>MV Corals</option><option>MV Lagoons</option><option>MV Arabian Sea</option><option>MV Lakshadweep Sea</option><option>HSC Valiyapani</option><option>HSC Parali</option><option>HSC Cheriyapani</option><option>HSC Black Marlin</option><option>HSC Blue Marlin</option></select>
     <label>Dates (for cancellations) e.g. 11.12.2026, 12.12.2026</label><input id="qd">
     <label>Reason</label><select id="qr"><option>cyclonic warning</option><option>rough weather</option><option>technical reasons</option></select>
     <label>Notice title (for notice only)</label><input id="qh" placeholder="e.g. Updated schedule will be published soon">
@@ -188,6 +188,24 @@ let fname = '';
 let schedule = { ships: {}, sources: [] };
 let prePdfSchedule = null;
 let loadedFromServer = false;
+let baseShips = {};   // schedule as loaded, to see what the admin really changed
+let pdfInfo = null;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Apply only the admin's edits on top of the newest server copy (the sync job may have updated it meanwhile)
+function rebase(server, edited) {
+  const out = JSON.parse(JSON.stringify(server));
+  for (const n of new Set([...Object.keys(baseShips), ...Object.keys(edited.ships)])) {
+    const was = baseShips[n], now = edited.ships[n];
+    if (!now) { delete out.ships[n]; continue; }
+    const t = out.ships[n] = out.ships[n] || { kind: now.kind, days: {} };
+    if (!was || was.kind !== now.kind) t.kind = now.kind;
+    for (const d of new Set([...Object.keys((was || {}).days || {}), ...Object.keys(now.days)])) {
+      if (same(((was || {}).days || {})[d], now.days[d])) continue;
+      if (now.days[d]) t.days[d] = now.days[d]; else delete t.days[d];
+    }
+  }
+  return out;
+}
 let selectedShip = '';
 let selectedDate = '';
 
@@ -472,6 +490,7 @@ async function loadLiveSchedule(quiet) {
         localStorage.a_book = schedule.bookingUrl;
       }
       loadedFromServer = true;
+      baseShips = JSON.parse(JSON.stringify(schedule.ships));
       renderEditor();
       if (!quiet) {
         const shipsCount = Object.keys(schedule.ships).length;
@@ -534,11 +553,12 @@ $('pdf').onchange = async e => {
       for (const [n, s] of Object.entries(parsed.ships)) {
         renamed.ships[(renameMap && renameMap[n]) || n] = s;
       }
-      schedule = ensureValidSchedule(ShipParser.merge(baseCopy, renamed));
+      schedule = ensureValidSchedule(ShipParser.merge(baseCopy, renamed, true));
       renderEditor();
     };
 
     mergeParsed(null);
+    pdfInfo = { kind: Object.values(parsed.ships).some(s => s.kind === 'hsc') ? 'HSC' : 'Ship' };
     if ($('applyRenameBtn')) {
       $('applyRenameBtn').onclick = () => {
         const ren = {};
@@ -566,12 +586,10 @@ $('pub').onclick = async () => {
     // Sync any direct edits made in Raw JSON if user modified textarea
     let out = ensureValidSchedule(JSON.parse($('js').value));
 
-    // Fetch latest schedule.json SHA (and merge only if we never loaded server state)
     const cur = await getFile('docs/data/schedule.json');
-    if (!loadedFromServer && cur) {
-      const base = ensureValidSchedule(JSON.parse(cur.text));
-      out = ensureValidSchedule(ShipParser.merge(base, out));
-      if (base.sources && !out.sources) out.sources = base.sources;
+    if (cur) {
+      const server = ensureValidSchedule(JSON.parse(cur.text));
+      out = loadedFromServer ? rebase(server, out) : ensureValidSchedule(ShipParser.merge(server, out));
     }
 
     // Remove empty stop dates cleanly
@@ -588,12 +606,12 @@ $('pub').onclick = async () => {
     out.sources = out.sources || [];
 
     if (buf && fname) {
-      out.sources.push({ name: fname, added: out.updated });
       const safe = out.updated.slice(0, 10) + '-' + fname.replace(/[^\w.-]/g, '_');
       let bin = '';
       for (let i = 0; i < buf.length; i += 8192) {
         bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
       }
+      out.sources.push({ name: fname, added: out.updated, file: safe, kind: (pdfInfo || {}).kind });
       const pdfPath = 'docs/data/pdfs/' + safe;
       const existingPdfSha = await getShaInDir(pdfPath);
       await putFile(pdfPath, btoa(bin), (existingPdfSha ? 'Update schedule PDF ' : 'Add schedule PDF ') + fname, existingPdfSha);
@@ -610,6 +628,7 @@ $('pub').onclick = async () => {
     await putFile('docs/data/schedule.json', b64(JSON.stringify(out)), 'Update ship program', cur ? cur.sha : undefined);
     schedule = out;
     loadedFromServer = true;
+    baseShips = JSON.parse(JSON.stringify(out.ships));
     renderEditor();
     L('✔ Published! Live web app and mobile apps will show the update within ~1–2 minutes.', 'ok');
   } catch (e) {
@@ -636,7 +655,7 @@ $('qpub').onclick = async () => {
     const d = cur ? JSON.parse(cur.text) : { ships: {} }, old = d.alerts || [];
     const card = { id: Alerts.hash(title + text + Date.now()), title, text, updated: new Date().toISOString().slice(0, 10) };
     const r = Alerts.applyAll(d, [card], []);
-    d.alerts = [d.alerts[0]].concat(old).slice(0, 30);
+    d.alerts = [{ ...d.alerts.find(a => a.id === card.id), admin: true }].concat(old).slice(0, 30);
     ShipParser.prune(d);
     d.updated = new Date().toISOString();
     await putFile('docs/data/schedule.json', b64(JSON.stringify(d)), 'Quick update: ' + title, cur ? cur.sha : undefined);

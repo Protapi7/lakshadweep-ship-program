@@ -52,7 +52,12 @@ enum OnlineScheduleService {
         }
     }
 
+    private struct LivePayload: Decodable {
+        let s: String?
+    }
+
     private struct SchedulePayload: Decodable {
+        let live: [String: LivePayload]?
         let ships: [String: ShipPayload]?
         let updated: String?
         let bookingUrl: String?
@@ -145,6 +150,17 @@ enum OnlineScheduleService {
                     now: now,
                     todayStr: todayStr
                 ))
+            }
+        }
+
+        // live position (unofficial) goes on each vessel's next voyage
+        for (name, info) in payload.live ?? [:] {
+            guard let text = info.s, !text.isEmpty else { continue }
+            let next = programs.indices
+                .filter { programs[$0].shipName == name && programs[$0].status != ProgramStatus.completed.rawValue }
+                .min { programs[$0].departureDate < programs[$1].departureDate }
+            if let i = next {
+                programs[i].notes = "Live (Telegram, unofficial): \(text) • \(programs[i].notes)"
             }
         }
 

@@ -7,7 +7,7 @@ function datesIn(s){const o=[],re=/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})\b|\
  while((m=re.exec(s))){if(m[1])o.push(`${m[3]}-${P2(m[2])}-${P2(m[1])}`);else{const k=MON.indexOf(m[5].slice(0,3).toLowerCase());if(k>=0)o.push(`${m[6]}-${P2(k+1)}-${P2(m[4])}`)}}return o}
 function timeIn(s){s=s.replace(/\b\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}\b/g,' ');const m=s.match(/\b(\d{1,2}):(\d{2})\s*(am|pm)?/i)||s.match(/\b(\d{2})(\d{2})\s*hrs?\b/i)||s.match(/\b(\d{1,2})()\s*(am|pm)\b/i);
  if(!m)return;let h=+m[1];const ap=(m[3]||'').toLowerCase();if(ap=='pm'&&h<12)h+=12;if(ap=='am'&&h==12)h=0;return P2(h)+':'+(m[2]||'00')}
-const V=[['MV Corals',/corals?/i,0],['MV Arabian Sea',/arabian\s*sea|a\/\s*sea/i,0],['MV Lakshadweep Sea',/lakshadweep\s*sea|l\/\s*sea/i,0],['MV Lagoons',/lagoons?/i,0],['MV Kavaratti',/mv\s*kavaratti/i,0],
+const V=[['MV Corals',/corals?/i,0],['MV Arabian Sea',/arabian\s*sea|a\/\s*sea/i,0],['MV Lakshadweep Sea',/lakshadweep\s*sea|\blak\s*sea|l\/\s*sea/i,0],['MV Lagoons',/lagoons?/i,0],['MV Kavaratti',/mv\s*kavaratti/i,0],
  ['HSC Valiyapani',/valiyapani/i,1],['HSC Parali',/parali/i,1],['HSC Cheriyapani',/cheriyapani/i,1],['HSC Black Marlin',/black\s*marlin/i,1],['HSC Blue Marlin',/blue\s*marlin/i,1],['HSC Skip Jack',/skip\s*jack/i,1]];
 const shipsIn=t=>V.map(v=>[v,t.search(v[1])]).filter(x=>x[1]>=0).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
 const key=(d,v)=>Object.keys(d.ships).find(k=>v[1].test(k))||(d.ships[v[0]]={kind:v[2]?'hsc':'ship',days:{}},v[0]);

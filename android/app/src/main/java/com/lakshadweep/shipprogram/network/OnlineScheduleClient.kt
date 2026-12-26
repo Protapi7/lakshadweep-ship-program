@@ -115,6 +115,17 @@ object OnlineScheduleClient {
             }
         }
 
+        // live position (unofficial) goes on each vessel's next voyage
+        root.getAsJsonObject("live")?.entrySet()?.forEach { (name, info) ->
+            val text = info.asJsonObject.optString("s")
+            val i = programs.indices
+                .filter { programs[it].shipName == name && programs[it].status != ProgramStatus.COMPLETED.label }
+                .minByOrNull { programs[it].departureDate }
+            if (i != null && text.isNotBlank()) {
+                programs[i] = programs[i].copy(notes = "Live (Telegram, unofficial): $text • ${programs[i].notes}")
+            }
+        }
+
         return OnlineScheduleResult(
             updatedIso = updatedIso,
             bookingUrl = bookingUrl,

@@ -45,6 +45,8 @@ function render(){
   rels.map(r=>`<span class="k rel">🎫 Release: ${E(rtxt(r))}</span>`).join('')+'</div></div>';}
  const P=(D.sources||[]).filter(s=>s.file).slice(-4).reverse();
  if(P.length)h+='<h2>Official schedule PDFs</h2>'+P.map(s=>`<div class="c"><a href="data/pdfs/${encodeURIComponent(s.file)}" target="_blank" style="color:inherit">📄 ${E(s.kind||'')} schedule · ${fd((s.docDate||s.added).slice(0,10))}</a></div>`).join('');
+ const L=Object.entries(D.live||{}).filter(e=>Date.now()-new Date(e[1].t)<36*36e5).sort((a,b)=>b[1].t.localeCompare(a[1].t));
+ if(L.length)h='<h2>Live ship updates · unofficial, from @lakport</h2>'+L.map(([n,v])=>`<div class="c"><b>${E(n)}</b><br><a href="${E(v.url)}" target="_blank" style="color:inherit">📍 ${E(v.s)}</a></div>`).join('')+h;
  $('m').innerHTML=h;
 }
 const RAW='https://raw.githubusercontent.com/Protapi7/lakshadweep-ship-program/main/docs/data/schedule.json';

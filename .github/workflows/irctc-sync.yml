@@ -29,6 +29,9 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Read IRCTC alerts page and update schedule
         run: node scripts/scan-irctc.js
+      - name: Read @lakport Telegram updates
+        if: always()
+        run: node scripts/scan-telegram.js
       - name: Publish changes
         id: pub
         if: always()
@@ -44,7 +47,8 @@ jobs:
               git push && break
               [ $i = 3 ] && exit 1
               git fetch -q origin main && git reset -q --hard origin/main && git clean -qfd docs/data
-              node scripts/scan-irctc.js
+              node scripts/scan-irctc.js || true
+              node scripts/scan-telegram.js
             done
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
